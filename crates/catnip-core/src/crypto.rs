@@ -11,7 +11,7 @@ use zeroize::Zeroizing;
 
 use crate::VaultData;
 
-/// Current encrypted file format. Changes require an explicit migration path.
+/// Current vault envelope format. Changes require an explicit migration path.
 pub const FORMAT_VERSION: u32 = 2;
 const SALT_LEN: usize = 16;
 const NONCE_LEN: usize = 24;
@@ -125,8 +125,8 @@ pub fn encrypt_vault(data: &VaultData, password: &str) -> Result<Vec<u8>, Crypto
     OsRng.fill_bytes(vmk.as_mut());
 
     // The password-derived KEK only wraps a random VMK. Vault data is
-    // encrypted independently with the VMK, enabling password changes without
-    // re-encrypting the vault payload.
+    // encrypted independently with the VMK. This separates password-derived
+    // wrapping keys from the vault's data-encryption key.
     let kek = derive_key(password, &salt)?;
     let wrapping_cipher = XChaCha20Poly1305::new_from_slice(kek.as_ref())
         .map_err(|_| CryptoError::KeyDerivation)?;
