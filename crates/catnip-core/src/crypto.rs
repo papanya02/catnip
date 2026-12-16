@@ -11,15 +11,17 @@ use zeroize::Zeroizing;
 
 use crate::VaultData;
 
-/// Current encrypted file format. Changes require an explicit migration path.
-pub const FORMAT_VERSION: u32 = 1;
+/// Current vault envelope format. Changes require an explicit migration path.
+pub const FORMAT_VERSION: u32 = 2;
 const SALT_LEN: usize = 16;
 const NONCE_LEN: usize = 24;
 pub(crate) const KEY_LEN: usize = 32;
 const MEMORY_KIB: u32 = 64 * 1024;
 const ITERATIONS: u32 = 3;
 const LANES: u32 = 1;
-const AAD: &[u8] = b"CATNIP-VAULT\0v1";
+const AAD_V1: &[u8] = b"CATNIP-VAULT\0v1";
+const AAD_V2: &[u8] = b"CATNIP-VAULT\0v2";
+const KEY_WRAP_AAD: &[u8] = b"CATNIP-VMK-WRAP\0v2";
 const MAX_PLAINTEXT_SIZE: usize = 16 * 1024 * 1024;
 const MAX_ENVELOPE_SIZE: usize = 24 * 1024 * 1024;
 
@@ -58,6 +60,10 @@ struct Envelope {
     salt: String,
     nonce: String,
     ciphertext: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    key_nonce: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    wrapped_key: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -110,19 +116,38 @@ pub fn generate_password(length: usize) -> Result<String, CryptoError> {
 /// A fresh random salt and nonce are generated for every save.
 pub fn encrypt_vault(data: &VaultData, password: &str) -> Result<Vec<u8>, CryptoError> {
     let mut salt = [0u8; SALT_LEN];
-    let mut nonce = [0u8; NONCE_LEN];
+    let mut data_nonce = [0u8; NONCE_LEN];
+    let mut key_nonce = [0u8; NONCE_LEN];
+    let mut vmk = Zeroizing::new([0u8; KEY_LEN]);
     OsRng.fill_bytes(&mut salt);
-    OsRng.fill_bytes(&mut nonce);
+    OsRng.fill_bytes(&mut data_nonce);
+    OsRng.fill_bytes(&mut key_nonce);
+    OsRng.fill_bytes(vmk.as_mut());
 
-    let key = derive_key(password, &salt)?;
-    let cipher = XChaCha20Poly1305::new_from_slice(key.as_ref())
+    // The password-derived KEK only wraps a random VMK. Vault data is
+    // encrypted independently with the VMK. This separates password-derived
+    // wrapping keys from the vault's data-encryption key.
+    let kek = derive_key(password, &salt)?;
+    let wrapping_cipher = XChaCha20Poly1305::new_from_slice(kek.as_ref())
+        .map_err(|_| CryptoError::KeyDerivation)?;
+    let wrapped_key = wrapping_cipher
+        .encrypt(
+            XNonce::from_slice(&key_nonce),
+            Payload { msg: vmk.as_ref(), aad: KEY_WRAP_AAD },
+        )
+        .map_err(|_| CryptoError::AuthenticationFailed)?;
+
+    let data_cipher = XChaCha20Poly1305::new_from_slice(vmk.as_ref())
         .map_err(|_| CryptoError::KeyDerivation)?;
     let plaintext = Zeroizing::new(serde_json::to_vec(data)?);
     if plaintext.len() > MAX_PLAINTEXT_SIZE {
         return Err(CryptoError::VaultTooLarge);
     }
-    let ciphertext = cipher
-        .encrypt(XNonce::from_slice(&nonce), Payload { msg: plaintext.as_slice(), aad: AAD })
+    let ciphertext = data_cipher
+        .encrypt(
+            XNonce::from_slice(&data_nonce),
+            Payload { msg: plaintext.as_slice(), aad: AAD_V2 },
+        )
         .map_err(|_| CryptoError::AuthenticationFailed)?;
 
     let envelope = Envelope {
@@ -131,8 +156,10 @@ pub fn encrypt_vault(data: &VaultData, password: &str) -> Result<Vec<u8>, Crypto
         kdf: KdfHeader { name: "argon2id".into(), memory_kib: MEMORY_KIB, iterations: ITERATIONS, lanes: LANES },
         cipher: CipherHeader { name: "xchacha20-poly1305".into() },
         salt: B64.encode(salt),
-        nonce: B64.encode(nonce),
+        nonce: B64.encode(data_nonce),
         ciphertext: B64.encode(ciphertext),
+        key_nonce: Some(B64.encode(key_nonce)),
+        wrapped_key: Some(B64.encode(wrapped_key)),
     };
     Ok(serde_json::to_vec_pretty(&envelope)?)
 }
@@ -147,7 +174,7 @@ pub fn decrypt_vault(bytes: &[u8], password: &str) -> Result<VaultData, CryptoEr
     if envelope.format != "catnip-vault" {
         return Err(CryptoError::InvalidEncoding);
     }
-    if envelope.version != FORMAT_VERSION {
+    if !matches!(envelope.version, 1 | FORMAT_VERSION) {
         return Err(CryptoError::UnsupportedVersion(envelope.version));
     }
     if envelope.kdf.name != "argon2id"
@@ -166,13 +193,50 @@ pub fn decrypt_vault(bytes: &[u8], password: &str) -> Result<VaultData, CryptoEr
         return Err(CryptoError::InvalidEncoding);
     }
 
-    let key = derive_key(password, &salt)?;
-    let cipher = XChaCha20Poly1305::new_from_slice(key.as_ref())
-        .map_err(|_| CryptoError::KeyDerivation)?;
-    let plaintext = Zeroizing::new(
-        cipher.decrypt(XNonce::from_slice(&nonce), Payload { msg: &ciphertext, aad: AAD })
-            .map_err(|_| CryptoError::AuthenticationFailed)?,
-    );
+    let plaintext = if envelope.version == 1 {
+        // Backward-compatible read path for the original direct-password format.
+        let key = derive_key(password, &salt)?;
+        let cipher = XChaCha20Poly1305::new_from_slice(key.as_ref())
+            .map_err(|_| CryptoError::KeyDerivation)?;
+        Zeroizing::new(
+            cipher.decrypt(
+                XNonce::from_slice(&nonce),
+                Payload { msg: &ciphertext, aad: AAD_V1 },
+            ).map_err(|_| CryptoError::AuthenticationFailed)?,
+        )
+    } else {
+        let key_nonce = B64.decode(envelope.key_nonce.ok_or(CryptoError::InvalidEncoding)?)
+            .map_err(|_| CryptoError::InvalidEncoding)?;
+        let wrapped_key = B64.decode(envelope.wrapped_key.ok_or(CryptoError::InvalidEncoding)?)
+            .map_err(|_| CryptoError::InvalidEncoding)?;
+        if key_nonce.len() != NONCE_LEN || wrapped_key.len() != KEY_LEN + 16 {
+            return Err(CryptoError::InvalidEncoding);
+        }
+
+        let kek = derive_key(password, &salt)?;
+        let wrapping_cipher = XChaCha20Poly1305::new_from_slice(kek.as_ref())
+            .map_err(|_| CryptoError::KeyDerivation)?;
+        let unwrapped = Zeroizing::new(
+            wrapping_cipher.decrypt(
+                XNonce::from_slice(&key_nonce),
+                Payload { msg: &wrapped_key, aad: KEY_WRAP_AAD },
+            ).map_err(|_| CryptoError::AuthenticationFailed)?,
+        );
+        if unwrapped.len() != KEY_LEN {
+            return Err(CryptoError::InvalidEncoding);
+        }
+        let mut vmk = Zeroizing::new([0u8; KEY_LEN]);
+        vmk.copy_from_slice(&unwrapped);
+
+        let data_cipher = XChaCha20Poly1305::new_from_slice(vmk.as_ref())
+            .map_err(|_| CryptoError::KeyDerivation)?;
+        Zeroizing::new(
+            data_cipher.decrypt(
+                XNonce::from_slice(&nonce),
+                Payload { msg: &ciphertext, aad: AAD_V2 },
+            ).map_err(|_| CryptoError::AuthenticationFailed)?,
+        )
+    };
     serde_json::from_slice(&plaintext).map_err(CryptoError::Serialization)
 }
 
@@ -203,6 +267,49 @@ mod tests {
         let encrypted = encrypt_vault(&data, "a long master password").unwrap();
         assert!(!String::from_utf8_lossy(&encrypted).contains("correct horse"));
         assert!(decrypt_vault(&encrypted, "a long master password").unwrap() == data);
+    }
+
+    fn encrypt_legacy_v1(data: &VaultData, password: &str) -> Vec<u8> {
+        let mut salt = [0u8; SALT_LEN];
+        let mut nonce = [0u8; NONCE_LEN];
+        OsRng.fill_bytes(&mut salt);
+        OsRng.fill_bytes(&mut nonce);
+        let key = derive_key(password, &salt).unwrap();
+        let cipher = XChaCha20Poly1305::new_from_slice(key.as_ref()).unwrap();
+        let plaintext = Zeroizing::new(serde_json::to_vec(data).unwrap());
+        let ciphertext = cipher.encrypt(
+            XNonce::from_slice(&nonce),
+            Payload { msg: plaintext.as_slice(), aad: AAD_V1 },
+        ).unwrap();
+        serde_json::to_vec(&Envelope {
+            format: "catnip-vault".into(),
+            version: 1,
+            kdf: KdfHeader { name: "argon2id".into(), memory_kib: MEMORY_KIB, iterations: ITERATIONS, lanes: LANES },
+            cipher: CipherHeader { name: "xchacha20-poly1305".into() },
+            salt: B64.encode(salt),
+            nonce: B64.encode(nonce),
+            ciphertext: B64.encode(ciphertext),
+            key_nonce: None,
+            wrapped_key: None,
+        }).unwrap()
+    }
+
+    #[test]
+    fn legacy_v1_vaults_remain_readable_for_migration() {
+        let mut data = VaultData::default();
+        data.insert("legacy".into(), "still readable".into());
+        let legacy = encrypt_legacy_v1(&data, "correct password");
+        assert!(decrypt_vault(&legacy, "correct password").unwrap() == data);
+    }
+
+    #[test]
+    fn new_vaults_use_wrapped_vmk_format_v2() {
+        let encrypted = encrypt_vault(&VaultData::default(), "correct password").unwrap();
+        let envelope: Envelope = serde_json::from_slice(&encrypted).unwrap();
+        assert_eq!(envelope.version, 2);
+        assert!(envelope.key_nonce.is_some());
+        assert!(envelope.wrapped_key.is_some());
+        assert!(decrypt_vault(&encrypted, "correct password").is_ok());
     }
 
     #[test]

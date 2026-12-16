@@ -35,6 +35,8 @@ enum Command {
     Encrypt { input: PathBuf, output: PathBuf },
     /// Decrypt a .catnip container into a new file. Existing output files are never overwritten.
     Decrypt { input: PathBuf, output: PathBuf },
+    /// Re-encrypt the vault with a new master password.
+    ChangePassword,
 }
 
 fn default_path() -> Result<PathBuf, String> {
@@ -105,10 +107,11 @@ where
 }
 
 fn run() -> Result<(), String> {
-    let cli = Cli::parse();
-    let path = cli.vault.map(Ok).unwrap_or_else(default_path)?;
-    match cli.command {
+    let Cli { vault, command } = Cli::parse();
+    let vault_path = || vault.clone().map(Ok).unwrap_or_else(default_path);
+    match command {
         Command::Init => {
+            let path = vault_path()?;
             if path.exists() { return Err(format!("{} already exists", path.display())); }
             let first = password("Choose master password: ")?;
             let second = password("Repeat master password: ")?;
@@ -118,6 +121,7 @@ fn run() -> Result<(), String> {
             println!("Created encrypted vault at {}", path.display());
         }
         Command::Put { name } => {
+            let path = vault_path()?;
             if name.trim().is_empty() { return Err("entry name cannot be empty".into()); }
             let (mut data, pass) = load(&path)?;
             let value = password("Secret value (input hidden): ")?;
@@ -126,20 +130,33 @@ fn run() -> Result<(), String> {
             println!("Saved '{name}'.");
         }
         Command::Get { name } => {
+            let path = vault_path()?;
             let (data, _) = load(&path)?;
             let entry = data.get(&name).ok_or_else(|| format!("entry '{name}' not found"))?;
             println!("{}", entry.value.as_str());
         }
         Command::List => {
+            let path = vault_path()?;
             let (data, _) = load(&path)?;
             if data.entries.is_empty() { println!("Vault is empty."); }
             for name in data.entries.keys() { println!("{name}"); }
         }
         Command::Delete { name } => {
+            let path = vault_path()?;
             let (mut data, pass) = load(&path)?;
             if data.remove(&name).is_none() { return Err(format!("entry '{name}' not found")); }
             save(&path, &data, &pass)?;
             println!("Deleted '{name}'.");
+        }
+        Command::ChangePassword => {
+            let path = vault_path()?;
+            let (data, _) = load(&path)?;
+            let first = password("New master password: ")?;
+            let second = password("Repeat new master password: ")?;
+            if first != second { return Err("passwords do not match".into()); }
+            if first.len() < 12 { return Err("use a master password of at least 12 bytes".into()); }
+            save(&path, &data, &first)?;
+            println!("Master password changed; vault re-encrypted with envelope v2.");
         }
         Command::Generate { length } => {
             println!("{}", generate_password(length).map_err(|e| e.to_string())?);

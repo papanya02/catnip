@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Cat, Eye, EyeOff, KeyRound, LockKeyhole, Plus, ShieldCheck, Sparkles, Trash2, UnlockKeyhole } from "lucide-react";
+import { open as openFileDialog, save as saveFileDialog } from "@tauri-apps/plugin-dialog";
+import { Cat, Eye, EyeOff, KeyRound, LockKeyhole, Plus, Save, ShieldCheck, Sparkles, Trash2, UnlockKeyhole } from "lucide-react";
 
 type Screen = "closed" | "open";
 type Entry = { name: string; value?: string };
@@ -22,6 +23,9 @@ export default function App() {
   const [filePassphrase, setFilePassphrase] = useState("");
   const [showFilePassphrase, setShowFilePassphrase] = useState(false);
   const [fileStatus, setFileStatus] = useState("");
+  const [newMasterPassword, setNewMasterPassword] = useState("");
+  const [confirmNewMasterPassword, setConfirmNewMasterPassword] = useState("");
+  const [vaultStatus, setVaultStatus] = useState("");
 
   useEffect(() => {
     invoke<string>("default_vault_path").then(setPath).catch(() => setPath(""));
@@ -92,6 +96,35 @@ export default function App() {
     if (generated) setFilePassphrase(generated);
   }
 
+
+  async function chooseInputFile() {
+    const selected = await run(() => openFileDialog({
+      multiple: false,
+      directory: false,
+      title: "Choose a file to encrypt or decrypt"
+    }));
+    if (typeof selected === "string") {
+      setFileInput(selected);
+      setFileOutput("");
+      setFileStatus("");
+    }
+  }
+
+  async function chooseOutputFile(encrypt: boolean) {
+    if (!fileInput.trim()) {
+      setError("Choose a source file first.");
+      return;
+    }
+    const sourceName = fileInput.slice(Math.max(fileInput.lastIndexOf("/"), fileInput.lastIndexOf("\\")) + 1) || "file";
+    const defaultName = encrypt ? sourceName + ".catnip" : sourceName.replace(/\.catnip$/i, ".restored");
+    const selected = await run(() => saveFileDialog({
+      title: encrypt ? "Save encrypted CATNIP file" : "Save decrypted file",
+      defaultPath: defaultName,
+      filters: encrypt ? [{ name: "CATNIP encrypted file", extensions: ["catnip"] }] : undefined
+    }));
+    if (typeof selected === "string") setFileOutput(selected);
+  }
+
   async function transferFile(encrypt: boolean) {
     setFileStatus("");
     if (!fileInput.trim() || !fileOutput.trim() || new TextEncoder().encode(filePassphrase).length < 12) {
@@ -110,6 +143,31 @@ export default function App() {
         ? "Encrypted file created. Send the passphrase to the recipient through a different channel."
         : "File authenticated and decrypted successfully.");
     }
+  }
+
+
+  async function rotateMasterPassword() {
+    if (new TextEncoder().encode(newMasterPassword).length < 12 || newMasterPassword !== confirmNewMasterPassword) {
+      setError("Enter matching new master passwords of at least 12 bytes.");
+      return;
+    }
+    const ok = await run(() => invoke<boolean>("change_master_password", { newPassword: newMasterPassword }));
+    if (ok === true) {
+      setNewMasterPassword("");
+      setConfirmNewMasterPassword("");
+      setVaultStatus("Master password changed. Keep the new password safe.");
+    }
+  }
+
+  async function createVaultBackup() {
+    const destination = await run(() => saveFileDialog({
+      title: "Save encrypted CATNIP vault backup",
+      defaultPath: "catnip-backup.catnip",
+      filters: [{ name: "CATNIP vault", extensions: ["catnip"] }]
+    }));
+    if (typeof destination !== "string") return;
+    const ok = await run(() => invoke<boolean>("backup_vault", { destination }));
+    if (ok === true) setVaultStatus("Encrypted backup saved. Open that file as a vault on another device.");
   }
 
   async function lock() {
@@ -180,10 +238,17 @@ export default function App() {
           <section className="panel file-panel">
             <div className="panel-heading"><span>SECURE FILE TRANSFER</span><LockKeyhole size={15} /></div>
             <p className="file-description">Encrypt any file before sending it to another device. The recipient can decrypt it with the same passphrase. CATNIP never uploads your file.</p>
-            <label htmlFor="file-input">SOURCE FILE PATH</label>
-            <input id="file-input" value={fileInput} onChange={e => setFileInput(e.target.value)} placeholder="Path to the original file" spellCheck={false} />
-            <label htmlFor="file-output">OUTPUT FILE PATH</label>
-            <input id="file-output" value={fileOutput} onChange={e => setFileOutput(e.target.value)} placeholder="Choose a new output path" spellCheck={false} />
+            <label htmlFor="file-input">SOURCE FILE</label>
+            <div className="file-path-row">
+              <input id="file-input" value={fileInput} readOnly placeholder="Choose a file…" spellCheck={false} />
+              <button className="secondary-button path-button" type="button" disabled={busy} onClick={chooseInputFile}>Browse</button>
+            </div>
+            <label htmlFor="file-output">SAVE RESULT AS</label>
+            <div className="file-path-row">
+              <input id="file-output" value={fileOutput} readOnly placeholder="Choose destination…" spellCheck={false} />
+              <button className="secondary-button path-button" type="button" disabled={busy || !fileInput} onClick={() => chooseOutputFile(true)}>Encrypt to…</button>
+              <button className="secondary-button path-button" type="button" disabled={busy || !fileInput} onClick={() => chooseOutputFile(false)}>Decrypt to…</button>
+            </div>
             <label htmlFor="file-passphrase">TRANSFER PASSPHRASE</label>
             <div className="password-wrap file-password-wrap">
               <input id="file-passphrase" type={showFilePassphrase ? "text" : "password"} value={filePassphrase} onChange={e => setFilePassphrase(e.target.value)} placeholder="At least 12 bytes — share separately" />
@@ -196,6 +261,25 @@ export default function App() {
             </div>
             {fileStatus && <p className="file-status" role="status">{fileStatus}</p>}
             <p className="file-warning">Use a long, unique passphrase and send it through a different channel than the encrypted file. Existing output files are never overwritten.</p>
+          </section>
+
+          <section className="panel vault-tools-panel">
+            <div className="panel-heading"><span>VAULT SECURITY</span><ShieldCheck size={15} /></div>
+            <p className="file-description">Backups are copies of the encrypted vault file. They never contain a plaintext export.</p>
+            <button className="secondary-button" type="button" disabled={busy} onClick={createVaultBackup}><Save size={15} /> Create encrypted backup</button>
+            <div className="vault-password-grid">
+              <div>
+                <label htmlFor="new-master-password">NEW MASTER PASSWORD</label>
+                <input id="new-master-password" type="password" value={newMasterPassword} onChange={e => setNewMasterPassword(e.target.value)} placeholder="At least 12 bytes" />
+              </div>
+              <div>
+                <label htmlFor="confirm-new-master-password">CONFIRM NEW PASSWORD</label>
+                <input id="confirm-new-master-password" type="password" value={confirmNewMasterPassword} onChange={e => setConfirmNewMasterPassword(e.target.value)} placeholder="Repeat new password" />
+              </div>
+            </div>
+            <button className="primary-button" type="button" disabled={busy || !newMasterPassword || !confirmNewMasterPassword} onClick={rotateMasterPassword}><LockKeyhole size={15} /> Change master password</button>
+            {vaultStatus && <p className="file-status" role="status">{vaultStatus}</p>}
+            <p className="file-warning">Store backups somewhere safe. Anyone who obtains a backup still needs the master password to open it.</p>
           </section>
         </section>
       )}
