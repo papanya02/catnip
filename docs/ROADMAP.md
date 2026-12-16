@@ -37,7 +37,8 @@ The current MVP derives an encryption key directly from the master password. A s
 - [ ] Explicit schema migrations and recovery from interrupted writes.
 - [x] Negative and backward-compatibility tests for v1/v2 envelopes.
 - [ ] Property-based and integration tests.
-- [ ] Encrypted export/import and backup verification.
+- [x] Encrypted vault backup from the Desktop app (ciphertext copy).
+- [ ] Restore verification workflow and CLI backup/restore integration.
 
 ## Stage 2 — CLI
 - [x] Hidden password and secret input.
@@ -46,7 +47,8 @@ The current MVP derives an encryption key directly from the master password. A s
 - [ ] Separate interactive unlock/lock session and status.
 - [ ] Search and organization.
 - [x] Cryptographically secure password generator in Core, CLI and Desktop.
-- [ ] Encrypted backup and restore.
+- [x] Desktop encrypted backup and master-password rotation.
+- [ ] CLI backup/restore integration and automated backup verification.
 - [ ] CLI integration tests.
 - [x] `encrypt` and `decrypt` commands with hidden passphrase prompts and atomic no-clobber output.
 
@@ -58,7 +60,8 @@ The current MVP derives an encryption key directly from the master password. A s
 - [ ] Clipboard best-effort protections and configurable auto-lock.
 - [ ] Keyboard accessibility and UI workflow tests.
 - [x] Native file and destination pickers for encrypted file transfer.
-- [ ] Settings and secure backup workflow.
+- [x] Native encrypted vault backup and master-password rotation controls.
+- [ ] Settings and restore verification workflow.
 - [x] Desktop secure file encrypt/decrypt workflow (path-based in this increment).
 - [ ] Windows/macOS build and packaging verification.
 
