@@ -16,3 +16,4 @@ rpassword.workspace = true
 
 zeroize.workspace = true
 dirs.workspace = true
+tempfile.workspace = true
