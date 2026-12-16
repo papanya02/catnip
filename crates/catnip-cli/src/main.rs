@@ -28,8 +28,8 @@ enum Command {
 }
 
 fn default_path() -> Result<PathBuf, String> {
-    let home = std::env::var_os("HOME").ok_or("HOME is not set; pass --vault explicitly")?;
-    Ok(PathBuf::from(home).join(".local/share/catnip/vault.catnip"))
+    let base = dirs::data_local_dir().ok_or("could not determine the user data directory; pass --vault explicitly")?;
+    Ok(base.join("catnip").join("vault.catnip"))
 }
 
 fn password(prompt: &str) -> Result<Zeroizing<String>, String> {
