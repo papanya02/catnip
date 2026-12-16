@@ -15,7 +15,7 @@ use crate::VaultData;
 pub const FORMAT_VERSION: u32 = 1;
 const SALT_LEN: usize = 16;
 const NONCE_LEN: usize = 24;
-const KEY_LEN: usize = 32;
+pub(crate) const KEY_LEN: usize = 32;
 const MEMORY_KIB: u32 = 64 * 1024;
 const ITERATIONS: u32 = 3;
 const LANES: u32 = 1;
@@ -39,6 +39,14 @@ pub enum CryptoError {
     KeyDerivation,
     #[error("password length must be between 12 and 128 characters")]
     InvalidPasswordLength,
+    #[error("file encryption passphrase must be at least 12 bytes")]
+    WeakFilePassword,
+    #[error("invalid or truncated CATNIP encrypted file")]
+    InvalidFileFormat,
+    #[error("file is too large to represent safely")]
+    FileTooLarge,
+    #[error("file encryption I/O failed: {0}")]
+    Io(#[from] std::io::Error),
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -65,7 +73,7 @@ struct CipherHeader {
     name: String,
 }
 
-fn derive_key(password: &str, salt: &[u8]) -> Result<Zeroizing<[u8; KEY_LEN]>, CryptoError> {
+pub(crate) fn derive_key(password: &str, salt: &[u8]) -> Result<Zeroizing<[u8; KEY_LEN]>, CryptoError> {
     let params = Params::new(MEMORY_KIB, ITERATIONS, LANES, Some(KEY_LEN))
         .map_err(|_| CryptoError::KeyDerivation)?;
     let argon = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
