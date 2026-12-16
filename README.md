@@ -38,7 +38,7 @@ The default file is ~/.local/share/catnip/vault.catnip. Pass --vault /absolute/p
 
 ## Security boundary and limitations
 
-The server, synchronization, attachments, device management, desktop UI and LOOM transport are not implemented in this branch. The current CLI keeps decrypted data in process memory and prints requested values to stdout. The master password cannot be recovered if lost. Back up the encrypted vault file.
+The server, synchronization, attachments, device management and LOOM transport are not implemented in this branch. The current CLI keeps decrypted data in process memory and prints requested values to stdout. The master password cannot be recovered if lost. Back up the encrypted vault file.
 
 CATNIP is not independently audited. Do not treat this early MVP as a production-grade password manager. Report vulnerabilities privately as described in SECURITY.md.
 
