@@ -32,7 +32,7 @@ export default function App() {
 
   async function open(create: boolean) {
     if (!path.trim() || password.length < 12) {
-      setError("Choose a vault path and use a master password of at least 12 characters.");
+      setError("Choose a vault path and use a master password of at least 12 bytes.");
       return;
     }
     if (create && password !== confirmPassword) {
