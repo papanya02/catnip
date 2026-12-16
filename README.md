@@ -35,6 +35,7 @@ cargo run -p catnip --release -- get email
 cargo run -p catnip --release -- list
 cargo run -p catnip --release -- delete email
 cargo run -p catnip --release -- generate --length 32
+cargo run -p catnip --release -- change-password
 cargo run -p catnip --release -- encrypt ./report.pdf ./report.pdf.catnip
 cargo run -p catnip --release -- decrypt ./report.pdf.catnip ./report-restored.pdf
 ```
@@ -51,7 +52,7 @@ npm install
 npm run tauri dev
 ```
 
-The desktop client defaults to the platform's local application data directory and also accepts a custom vault path.
+The desktop client defaults to the platform's local application data directory and also accepts a custom vault path. The unlocked workspace includes native file pickers for encryption/decryption, encrypted vault backup, and master-password rotation. To restore a backup, choose the backup file in the vault path field and unlock it with the master password.
 
 ## Workspace
 
