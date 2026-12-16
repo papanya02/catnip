@@ -17,20 +17,26 @@ struct Session {
     data: VaultData,
 }
 
-fn persist(session: &Session) -> Result<(), String> {
-    let bytes = encrypt_vault(&session.data, &session.password).map_err(|e| e.to_string())?;
-    let parent = session.path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+fn persist(path: &Path, data: &VaultData, password: &str) -> Result<(), String> {
+    let bytes = encrypt_vault(data, password).map_err(|e| e.to_string())?;
+    let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let parent_existed = parent.exists();
     fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    if !parent_existed {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(parent, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+    }
     let mut temporary = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
     temporary.write_all(&bytes).map_err(|e| e.to_string())?;
     temporary.as_file().sync_all().map_err(|e| e.to_string())?;
     temporary
-        .persist(&session.path)
+        .persist(path)
         .map_err(|e| format!("cannot atomically replace vault: {}", e.error))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&session.path, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -54,7 +60,7 @@ fn open_vault(path: String, password: String, create: bool, state: State<'_, App
         }
         let data = VaultData::default();
         let session = Session { path, password: pass, data };
-        persist(&session)?;
+        persist(&session.path, &session.data, &session.password)?;
         let mut guard = state.0.lock().map_err(|_| "vault state is unavailable")?;
         *guard = Some(session);
         return Ok(true);
@@ -92,8 +98,10 @@ fn put_entry(name: String, value: String, state: State<'_, AppState>) -> Result<
     }
     let mut guard = state.0.lock().map_err(|_| "vault state is unavailable")?;
     let session = guard.as_mut().ok_or("vault is locked")?;
-    session.data.insert(name, value);
-    persist(session)?;
+    let mut updated = session.data.clone();
+    updated.insert(name, value);
+    persist(&session.path, &updated, &session.password)?;
+    session.data = updated;
     Ok(true)
 }
 
@@ -101,10 +109,12 @@ fn put_entry(name: String, value: String, state: State<'_, AppState>) -> Result<
 fn delete_entry(name: String, state: State<'_, AppState>) -> Result<bool, String> {
     let mut guard = state.0.lock().map_err(|_| "vault state is unavailable")?;
     let session = guard.as_mut().ok_or("vault is locked")?;
-    if session.data.remove(&name).is_none() {
+    let mut updated = session.data.clone();
+    if updated.remove(&name).is_none() {
         return Err("entry not found".into());
     }
-    persist(session)?;
+    persist(&session.path, &updated, &session.password)?;
+    session.data = updated;
     Ok(true)
 }
 
