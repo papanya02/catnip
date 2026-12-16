@@ -153,7 +153,7 @@ mod tests {
         data.insert("mail".into(), "correct horse battery staple".into());
         let encrypted = encrypt_vault(&data, "a long master password").unwrap();
         assert!(!String::from_utf8_lossy(&encrypted).contains("correct horse"));
-        assert_eq!(decrypt_vault(&encrypted, "a long master password").unwrap(), data);
+        assert!(decrypt_vault(&encrypted, "a long master password").unwrap() == data);
     }
 
     #[test]
