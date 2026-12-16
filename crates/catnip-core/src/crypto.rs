@@ -20,7 +20,8 @@ const MEMORY_KIB: u32 = 64 * 1024;
 const ITERATIONS: u32 = 3;
 const LANES: u32 = 1;
 const AAD: &[u8] = b"CATNIP-VAULT\0v1";
-const MAX_VAULT_SIZE: usize = 16 * 1024 * 1024;
+const MAX_PLAINTEXT_SIZE: usize = 16 * 1024 * 1024;
+const MAX_ENVELOPE_SIZE: usize = 24 * 1024 * 1024;
 
 #[derive(Debug, Error)]
 pub enum CryptoError {
@@ -28,7 +29,7 @@ pub enum CryptoError {
     UnsupportedVersion(u32),
     #[error("invalid encrypted vault encoding")]
     InvalidEncoding,
-    #[error("vault file exceeds the 16 MiB MVP size limit")]
+    #[error("vault data exceeds the supported size limit")]
     VaultTooLarge,
     #[error("vault authentication failed (wrong password or damaged file)")]
     AuthenticationFailed,
@@ -84,7 +85,7 @@ pub fn encrypt_vault(data: &VaultData, password: &str) -> Result<Vec<u8>, Crypto
     let cipher = XChaCha20Poly1305::new_from_slice(key.as_ref())
         .map_err(|_| CryptoError::KeyDerivation)?;
     let plaintext = Zeroizing::new(serde_json::to_vec(data)?);
-    if plaintext.len() > MAX_VAULT_SIZE {
+    if plaintext.len() > MAX_PLAINTEXT_SIZE {
         return Err(CryptoError::VaultTooLarge);
     }
     let ciphertext = cipher
@@ -106,7 +107,7 @@ pub fn encrypt_vault(data: &VaultData, password: &str) -> Result<Vec<u8>, Crypto
 /// Authenticates and decrypts a vault. Authentication errors intentionally do
 /// not reveal whether the password was wrong or the ciphertext was modified.
 pub fn decrypt_vault(bytes: &[u8], password: &str) -> Result<VaultData, CryptoError> {
-    if bytes.len() > MAX_VAULT_SIZE {
+    if bytes.len() > MAX_ENVELOPE_SIZE {
         return Err(CryptoError::VaultTooLarge);
     }
     let envelope: Envelope = serde_json::from_slice(bytes).map_err(|_| CryptoError::InvalidEncoding)?;
@@ -128,7 +129,7 @@ pub fn decrypt_vault(bytes: &[u8], password: &str) -> Result<VaultData, CryptoEr
     let salt = B64.decode(envelope.salt).map_err(|_| CryptoError::InvalidEncoding)?;
     let nonce = B64.decode(envelope.nonce).map_err(|_| CryptoError::InvalidEncoding)?;
     let ciphertext = B64.decode(envelope.ciphertext).map_err(|_| CryptoError::InvalidEncoding)?;
-    if salt.len() != SALT_LEN || nonce.len() != NONCE_LEN {
+    if salt.len() != SALT_LEN || nonce.len() != NONCE_LEN || ciphertext.len() > MAX_PLAINTEXT_SIZE + 16 {
         return Err(CryptoError::InvalidEncoding);
     }
 
@@ -164,9 +165,39 @@ mod tests {
     #[test]
     fn tampering_is_rejected() {
         let mut encrypted = encrypt_vault(&VaultData::default(), "correct password").unwrap();
-        let marker = b"ciphertext";
+        let envelope: serde_json::Value = serde_json::from_slice(&encrypted).unwrap();
+        let marker = envelope["ciphertext"].as_str().unwrap().as_bytes().to_vec();
         let position = encrypted.windows(marker.len()).position(|w| w == marker).unwrap();
         encrypted[position] ^= 1;
         assert!(decrypt_vault(&encrypted, "correct password").is_err());
+    }
+
+    #[test]
+    fn malformed_envelope_is_rejected() {
+        assert!(matches!(decrypt_vault(b"not a vault", "password"), Err(CryptoError::InvalidEncoding)));
+    }
+
+    #[test]
+    fn unsupported_version_is_rejected_before_decryption() {
+        let encrypted = encrypt_vault(&VaultData::default(), "correct password").unwrap();
+        let mut envelope: serde_json::Value = serde_json::from_slice(&encrypted).unwrap();
+        envelope["version"] = serde_json::json!(FORMAT_VERSION + 1);
+        let bytes = serde_json::to_vec(&envelope).unwrap();
+        assert!(matches!(decrypt_vault(&bytes, "correct password"), Err(CryptoError::UnsupportedVersion(_))));
+    }
+
+    #[test]
+    fn oversized_envelope_is_rejected_before_parsing() {
+        let bytes = vec![0u8; MAX_ENVELOPE_SIZE + 1];
+        assert!(matches!(decrypt_vault(&bytes, "password"), Err(CryptoError::VaultTooLarge)));
+    }
+
+    #[test]
+    fn kdf_parameters_cannot_be_downgraded() {
+        let encrypted = encrypt_vault(&VaultData::default(), "correct password").unwrap();
+        let mut envelope: serde_json::Value = serde_json::from_slice(&encrypted).unwrap();
+        envelope["kdf"]["memory_kib"] = serde_json::json!(1024);
+        let bytes = serde_json::to_vec(&envelope).unwrap();
+        assert!(matches!(decrypt_vault(&bytes, "correct password"), Err(CryptoError::InvalidEncoding)));
     }
 }
