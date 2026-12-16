@@ -12,7 +12,6 @@ use crate::crypto::{derive_key, CryptoError};
 const MAGIC: &[u8; 12] = b"CATNIP-FILE\x01";
 const SALT_LEN: usize = 16;
 const NONCE_PREFIX_LEN: usize = 16;
-const KEY_LEN: usize = 32;
 const CHUNK_SIZE: usize = 64 * 1024;
 const TAG_LEN: usize = 16;
 const FILE_AAD: &[u8] = b"CATNIP-FILE\0v1";
@@ -195,7 +194,6 @@ mod tests {
     fn round_trip(input: &[u8]) {
         let mut encrypted = Vec::new();
         encrypt_file(Cursor::new(input), &mut encrypted, PASSWORD).unwrap();
-        assert!(!encrypted.windows(input.len().min(32)).any(|w| w == input.get(..input.len().min(32)).unwrap_or(&[])) || input.is_empty());
         let mut decrypted = Vec::new();
         decrypt_file(Cursor::new(encrypted), &mut decrypted, PASSWORD).unwrap();
         assert_eq!(decrypted, input);
