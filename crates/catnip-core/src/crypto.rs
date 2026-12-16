@@ -20,6 +20,7 @@ const MEMORY_KIB: u32 = 64 * 1024;
 const ITERATIONS: u32 = 3;
 const LANES: u32 = 1;
 const AAD: &[u8] = b"CATNIP-VAULT\0v1";
+const MAX_VAULT_SIZE: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, Error)]
 pub enum CryptoError {
@@ -82,7 +83,10 @@ pub fn encrypt_vault(data: &VaultData, password: &str) -> Result<Vec<u8>, Crypto
     let key = derive_key(password, &salt)?;
     let cipher = XChaCha20Poly1305::new_from_slice(key.as_ref())
         .map_err(|_| CryptoError::KeyDerivation)?;
-    let plaintext = Zeroizing::new(serde_json::to_vec(data)?);\n    if plaintext.len() > MAX_VAULT_SIZE {\n        return Err(CryptoError::VaultTooLarge);\n    }
+    let plaintext = Zeroizing::new(serde_json::to_vec(data)?);
+    if plaintext.len() > MAX_VAULT_SIZE {
+        return Err(CryptoError::VaultTooLarge);
+    }
     let ciphertext = cipher
         .encrypt(XNonce::from_slice(&nonce), Payload { msg: plaintext.as_slice(), aad: AAD })
         .map_err(|_| CryptoError::AuthenticationFailed)?;
