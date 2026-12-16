@@ -4,7 +4,7 @@ use chacha20poly1305::{
     aead::{Aead, KeyInit, Payload},
     XChaCha20Poly1305, XNonce,
 };
-use rand::{rngs::OsRng, RngCore};
+use rand::{rngs::OsRng, seq::SliceRandom, Rng, RngCore};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use zeroize::Zeroizing;
@@ -37,6 +37,8 @@ pub enum CryptoError {
     Serialization(#[from] serde_json::Error),
     #[error("key derivation failed")]
     KeyDerivation,
+    #[error("password length must be between 12 and 128 characters")]
+    InvalidPasswordLength,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -71,6 +73,29 @@ fn derive_key(password: &str, salt: &[u8]) -> Result<Zeroizing<[u8; KEY_LEN]>, C
     argon.hash_password_into(password.as_bytes(), salt, key.as_mut())
         .map_err(|_| CryptoError::KeyDerivation)?;
     Ok(key)
+}
+
+/// Generates a password using the operating system CSPRNG.
+/// The result always contains at least one character from each character class.
+pub fn generate_password(length: usize) -> Result<String, CryptoError> {
+    if !(12..=128).contains(&length) {
+        return Err(CryptoError::InvalidPasswordLength);
+    }
+    const LOWER: &[u8] = b"abcdefghijkmnopqrstuvwxyz";
+    const UPPER: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ";
+    const DIGITS: &[u8] = b"23456789";
+    const SYMBOLS: &[u8] = b"!@#$%^&*()-_=+[]{}:,.?";
+    const ALL: &[u8] = b"abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%^&*()-_=+[]{}:,.?";
+    let mut rng = OsRng;
+    let mut output = Vec::with_capacity(length);
+    for class in [LOWER, UPPER, DIGITS, SYMBOLS] {
+        output.push(class[rng.gen_range(0..class.len())]);
+    }
+    for _ in 4..length {
+        output.push(ALL[rng.gen_range(0..ALL.len())]);
+    }
+    output.shuffle(&mut rng);
+    String::from_utf8(output).map_err(|_| CryptoError::InvalidEncoding)
 }
 
 /// Encrypts a vault using Argon2id and XChaCha20-Poly1305.
@@ -146,6 +171,22 @@ pub fn decrypt_vault(bytes: &[u8], password: &str) -> Result<VaultData, CryptoEr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generated_password_has_requested_length_and_all_classes() {
+        let password = generate_password(32).unwrap();
+        assert_eq!(password.len(), 32);
+        assert!(password.bytes().any(|b| b.is_ascii_lowercase()));
+        assert!(password.bytes().any(|b| b.is_ascii_uppercase()));
+        assert!(password.bytes().any(|b| b.is_ascii_digit()));
+        assert!(password.bytes().any(|b| !b.is_ascii_alphanumeric()));
+    }
+
+    #[test]
+    fn generated_password_rejects_unsafe_lengths() {
+        assert!(matches!(generate_password(11), Err(CryptoError::InvalidPasswordLength)));
+        assert!(matches!(generate_password(129), Err(CryptoError::InvalidPasswordLength)));
+    }
 
     #[test]
     fn encrypted_round_trip() {

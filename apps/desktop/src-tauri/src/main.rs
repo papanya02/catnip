@@ -1,4 +1,4 @@
-use catnip_core::{decrypt_vault, encrypt_vault, VaultData};
+use catnip_core::{decrypt_vault, encrypt_vault, generate_password, VaultData};
 use std::{
     fs,
     io::{Read, Write},
@@ -39,6 +39,11 @@ fn persist(path: &Path, data: &VaultData, password: &str) -> Result<(), String> 
         fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+#[tauri::command]
+fn generate_secure_password(length: usize) -> Result<String, String> {
+    generate_password(length).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -130,6 +135,7 @@ fn main() {
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             default_vault_path,
+            generate_secure_password,
             open_vault,
             list_entries,
             get_entry,
