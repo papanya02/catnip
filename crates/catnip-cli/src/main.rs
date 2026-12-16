@@ -1,6 +1,7 @@
 use catnip_core::{decrypt_vault, encrypt_vault, VaultData};
 use clap::{Parser, Subcommand};
-use std::{fs, io::{self, Write}, path::{Path, PathBuf}};
+use std::{fs, io::Write, path::{Path, PathBuf}};
+use zeroize::Zeroizing;
 
 #[derive(Parser)]
 #[command(name = "catnip", version, about = "Local-first encrypted vault")]
@@ -31,11 +32,13 @@ fn default_path() -> Result<PathBuf, String> {
     Ok(PathBuf::from(home).join(".local/share/catnip/vault.catnip"))
 }
 
-fn password(prompt: &str) -> Result<String, String> {
-    rpassword::prompt_password(prompt).map_err(|e| format!("password prompt failed: {e}"))
+fn password(prompt: &str) -> Result<Zeroizing<String>, String> {
+    rpassword::prompt_password(prompt)
+        .map(Zeroizing::new)
+        .map_err(|e| format!("password prompt failed: {e}"))
 }
 
-fn load(path: &Path) -> Result<(VaultData, String), String> {
+fn load(path: &Path) -> Result<(VaultData, Zeroizing<String>), String> {
     let bytes = fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     let pass = password("Master password: ")?;
     let data = decrypt_vault(&bytes, &pass).map_err(|e| e.to_string())?;
@@ -46,15 +49,34 @@ fn save(path: &Path, data: &VaultData, pass: &str) -> Result<(), String> {
     let bytes = encrypt_vault(data, pass).map_err(|e| e.to_string())?;
     let parent = path.parent().ok_or("vault path has no parent directory")?;
     fs::create_dir_all(parent).map_err(|e| format!("cannot create vault directory: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(parent, fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("cannot secure vault directory permissions: {e}"))?;
+    }
     let tmp = path.with_extension("catnip.tmp");
     {
-        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)
-            .or_else(|_| { let _ = fs::remove_file(&tmp); fs::OpenOptions::new().write(true).create_new(true).open(&tmp) })
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&tmp)
+            .or_else(|_| { let _ = fs::remove_file(&tmp); let mut retry = fs::OpenOptions::new(); retry.write(true).create_new(true); #[cfg(unix)] { use std::os::unix::fs::OpenOptionsExt; retry.mode(0o600); } retry.open(&tmp) })
             .map_err(|e| format!("cannot create temporary vault: {e}"))?;
         file.write_all(&bytes).map_err(|e| format!("cannot write vault: {e}"))?;
         file.sync_all().map_err(|e| format!("cannot sync vault: {e}"))?;
     }
     fs::rename(&tmp, path).map_err(|e| format!("cannot atomically replace vault: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600))
+            .map_err(|e| format!("cannot secure vault file permissions: {e}"))?;
+    }
     Ok(())
 }
 
