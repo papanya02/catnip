@@ -35,10 +35,15 @@ export default function App() {
       setError("Choose a vault path and use a master password of at least 12 characters.");
       return;
     }
+    if (create && password !== confirmPassword) {
+      setError("The master passwords do not match.");
+      return;
+    }
     const ok = await run(() => invoke("open_vault", { path, password, create }));
     if (ok === true) {
       setScreen("open");
       setPassword("");
+      setConfirmPassword("");
       await refresh();
     }
   }
@@ -101,7 +106,9 @@ export default function App() {
               <input id="master-password" type={showPassword ? "text" : "password"} value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 12 characters" onKeyDown={e => e.key === "Enter" && open(false)} />
               <button className="icon-button" onClick={() => setShowPassword(!showPassword)} type="button" aria-label="Toggle password visibility">{showPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button>
             </div>
-            <label htmlFor="confirm-password">REPEAT MASTER PASSWORD (FOR NEW VAULTS)</label>\n            <input id="confirm-password" type="password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} placeholder="Repeat when creating a vault" />\n            <button className="primary-button" disabled={busy} onClick={() => open(false)}><UnlockKeyhole size={16} /> Unlock vault</button>
+            <label htmlFor="confirm-password">REPEAT MASTER PASSWORD (FOR NEW VAULTS)</label>
+            <input id="confirm-password" type="password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} placeholder="Repeat when creating a vault" />
+            <button className="primary-button" disabled={busy} onClick={() => open(false)}><UnlockKeyhole size={16} /> Unlock vault</button>
             <button className="secondary-button" disabled={busy} onClick={() => open(true)}><Plus size={16} /> Create a new vault</button>
           </div>
           <div className="trust-line"><ShieldCheck size={15} /> Your master password never leaves this device.</div>
