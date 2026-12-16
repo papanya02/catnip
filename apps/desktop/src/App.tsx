@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open as openFileDialog, save as saveFileDialog } from "@tauri-apps/plugin-dialog";
-import { Cat, Eye, EyeOff, KeyRound, LockKeyhole, Plus, ShieldCheck, Sparkles, Trash2, UnlockKeyhole } from "lucide-react";
+import { Cat, Eye, EyeOff, KeyRound, LockKeyhole, Plus, Save, ShieldCheck, Sparkles, Trash2, UnlockKeyhole } from "lucide-react";
 
 type Screen = "closed" | "open";
 type Entry = { name: string; value?: string };
@@ -23,6 +23,9 @@ export default function App() {
   const [filePassphrase, setFilePassphrase] = useState("");
   const [showFilePassphrase, setShowFilePassphrase] = useState(false);
   const [fileStatus, setFileStatus] = useState("");
+  const [newMasterPassword, setNewMasterPassword] = useState("");
+  const [confirmNewMasterPassword, setConfirmNewMasterPassword] = useState("");
+  const [vaultStatus, setVaultStatus] = useState("");
 
   useEffect(() => {
     invoke<string>("default_vault_path").then(setPath).catch(() => setPath(""));
@@ -144,6 +147,29 @@ export default function App() {
     }
   }
 
+
+  async function rotateMasterPassword() {
+    if (new TextEncoder().encode(newMasterPassword).length < 12 || newMasterPassword !== confirmNewMasterPassword) {
+      setError("Enter matching new master passwords of at least 12 bytes.");
+      return;
+    }
+    const ok = await run(() => invoke<boolean>("change_master_password", { newPassword: newMasterPassword }));
+    setNewMasterPassword("");
+    setConfirmNewMasterPassword("");
+    if (ok === true) setVaultStatus("Master password changed. Keep the new password safe.");
+  }
+
+  async function createVaultBackup() {
+    const destination = await run(() => saveFileDialog({
+      title: "Save encrypted CATNIP vault backup",
+      defaultPath: "catnip-backup.catnip",
+      filters: [{ name: "CATNIP vault", extensions: ["catnip"] }]
+    }));
+    if (typeof destination !== "string") return;
+    const ok = await run(() => invoke<boolean>("backup_vault", { destination }));
+    if (ok === true) setVaultStatus("Encrypted backup saved. Open that file as a vault on another device.");
+  }
+
   async function lock() {
     const ok = await run(() => invoke("lock_vault"));
     if (ok === true) {
@@ -235,6 +261,25 @@ export default function App() {
             </div>
             {fileStatus && <p className="file-status" role="status">{fileStatus}</p>}
             <p className="file-warning">Use a long, unique passphrase and send it through a different channel than the encrypted file. Existing output files are never overwritten.</p>
+          </section>
+
+          <section className="panel vault-tools-panel">
+            <div className="panel-heading"><span>VAULT SECURITY</span><ShieldCheck size={15} /></div>
+            <p className="file-description">Backups are copies of the encrypted vault file. They never contain a plaintext export.</p>
+            <button className="secondary-button" type="button" disabled={busy} onClick={createVaultBackup}><Save size={15} /> Create encrypted backup</button>
+            <div className="vault-password-grid">
+              <div>
+                <label htmlFor="new-master-password">NEW MASTER PASSWORD</label>
+                <input id="new-master-password" type="password" value={newMasterPassword} onChange={e => setNewMasterPassword(e.target.value)} placeholder="At least 12 bytes" />
+              </div>
+              <div>
+                <label htmlFor="confirm-new-master-password">CONFIRM NEW PASSWORD</label>
+                <input id="confirm-new-master-password" type="password" value={confirmNewMasterPassword} onChange={e => setConfirmNewMasterPassword(e.target.value)} placeholder="Repeat new password" />
+              </div>
+            </div>
+            <button className="primary-button" type="button" disabled={busy || !newMasterPassword || !confirmNewMasterPassword} onClick={rotateMasterPassword}><LockKeyhole size={15} /> Change master password</button>
+            {vaultStatus && <p className="file-status" role="status">{vaultStatus}</p>}
+            <p className="file-warning">Store backups somewhere safe. Anyone who obtains a backup still needs the master password to open it.</p>
           </section>
         </section>
       )}
