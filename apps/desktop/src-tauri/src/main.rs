@@ -1,8 +1,8 @@
 use catnip_core::{decrypt_vault, encrypt_vault, VaultData};
 use std::{
     fs,
-    io::Write,
-    path::PathBuf,
+    io::{Read, Write},
+    path::{Path, PathBuf},
     sync::Mutex,
 };
 use tauri::State;
@@ -19,13 +19,8 @@ struct Session {
 
 fn persist(session: &Session) -> Result<(), String> {
     let bytes = encrypt_vault(&session.data, &session.password).map_err(|e| e.to_string())?;
-    let parent = session.path.parent().ok_or("vault path has no parent")?;
+    let parent = session.path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(parent, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
-    }
     let mut temporary = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
     temporary.write_all(&bytes).map_err(|e| e.to_string())?;
     temporary.as_file().sync_all().map_err(|e| e.to_string())?;
@@ -64,7 +59,11 @@ fn open_vault(path: String, password: String, create: bool, state: State<'_, App
         *guard = Some(session);
         return Ok(true);
     } else {
-        let bytes = fs::read(&path).map_err(|e| format!("cannot read vault: {e}"))?;
+        let file = fs::File::open(&path).map_err(|e| format!("cannot read vault: {e}"))?;
+        let mut bytes = Vec::new();
+        file.take((24 * 1024 * 1024 + 1) as u64)
+            .read_to_end(&mut bytes)
+            .map_err(|e| format!("cannot read vault: {e}"))?;
         decrypt_vault(&bytes, &pass).map_err(|e| e.to_string())?
     };
     let mut guard = state.0.lock().map_err(|_| "vault state is unavailable")?;
