@@ -134,6 +134,7 @@ fn process_file(input: String, output: String, password: String, encrypt: bool) 
     if password.len() < 12 {
         return Err("file passphrase must be at least 12 bytes".into());
     }
+    let pass = Zeroizing::new(password);
     let input_path = PathBuf::from(input);
     let output_path = PathBuf::from(output);
     if output_path.exists() {
@@ -145,7 +146,6 @@ fn process_file(input: String, output: String, password: String, encrypt: bool) 
     fs::create_dir_all(parent).map_err(|e| format!("cannot create output directory: {e}"))?;
     let mut temporary = tempfile::NamedTempFile::new_in(parent)
         .map_err(|e| format!("cannot create temporary output: {e}"))?;
-    let pass = Zeroizing::new(password);
     if encrypt {
         encrypt_file(&mut source, &mut temporary, &pass).map_err(|e| e.to_string())?;
     } else {
@@ -179,10 +179,11 @@ fn change_master_password(new_password: String, state: State<'_, AppState>) -> R
     if new_password.len() < 12 {
         return Err("master password must be at least 12 bytes".into());
     }
+    let new_password = Zeroizing::new(new_password);
     let mut guard = state.0.lock().map_err(|_| "vault state is unavailable")?;
     let session = guard.as_mut().ok_or("vault is locked")?;
     persist(&session.path, &session.data, &new_password)?;
-    session.password = Zeroizing::new(new_password);
+    session.password = new_password;
     Ok(true)
 }
 
