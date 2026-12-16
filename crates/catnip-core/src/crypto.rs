@@ -269,6 +269,49 @@ mod tests {
         assert!(decrypt_vault(&encrypted, "a long master password").unwrap() == data);
     }
 
+    fn encrypt_legacy_v1(data: &VaultData, password: &str) -> Vec<u8> {
+        let mut salt = [0u8; SALT_LEN];
+        let mut nonce = [0u8; NONCE_LEN];
+        OsRng.fill_bytes(&mut salt);
+        OsRng.fill_bytes(&mut nonce);
+        let key = derive_key(password, &salt).unwrap();
+        let cipher = XChaCha20Poly1305::new_from_slice(key.as_ref()).unwrap();
+        let plaintext = Zeroizing::new(serde_json::to_vec(data).unwrap());
+        let ciphertext = cipher.encrypt(
+            XNonce::from_slice(&nonce),
+            Payload { msg: plaintext.as_slice(), aad: AAD_V1 },
+        ).unwrap();
+        serde_json::to_vec(&Envelope {
+            format: "catnip-vault".into(),
+            version: 1,
+            kdf: KdfHeader { name: "argon2id".into(), memory_kib: MEMORY_KIB, iterations: ITERATIONS, lanes: LANES },
+            cipher: CipherHeader { name: "xchacha20-poly1305".into() },
+            salt: B64.encode(salt),
+            nonce: B64.encode(nonce),
+            ciphertext: B64.encode(ciphertext),
+            key_nonce: None,
+            wrapped_key: None,
+        }).unwrap()
+    }
+
+    #[test]
+    fn legacy_v1_vaults_remain_readable_for_migration() {
+        let mut data = VaultData::default();
+        data.insert("legacy".into(), "still readable".into());
+        let legacy = encrypt_legacy_v1(&data, "correct password");
+        assert_eq!(decrypt_vault(&legacy, "correct password").unwrap(), data);
+    }
+
+    #[test]
+    fn new_vaults_use_wrapped_vmk_format_v2() {
+        let encrypted = encrypt_vault(&VaultData::default(), "correct password").unwrap();
+        let envelope: Envelope = serde_json::from_slice(&encrypted).unwrap();
+        assert_eq!(envelope.version, 2);
+        assert!(envelope.key_nonce.is_some());
+        assert!(envelope.wrapped_key.is_some());
+        assert!(decrypt_vault(&encrypted, "correct password").is_ok());
+    }
+
     #[test]
     fn wrong_password_is_rejected() {
         let encrypted = encrypt_vault(&VaultData::default(), "correct password").unwrap();
