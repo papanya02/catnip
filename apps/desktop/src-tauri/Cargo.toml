@@ -13,5 +13,6 @@ catnip-core = { path = "../../../crates/catnip-core" }
 dirs.workspace = true
 serde.workspace = true
 tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
 zeroize.workspace = true
 tempfile.workspace = true
