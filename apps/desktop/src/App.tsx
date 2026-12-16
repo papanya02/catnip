@@ -1,0 +1,137 @@
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { Cat, Eye, EyeOff, KeyRound, LockKeyhole, Plus, ShieldCheck, Trash2, UnlockKeyhole } from "lucide-react";
+
+type Screen = "closed" | "open";
+type Entry = { name: string; value?: string };
+
+export default function App() {
+  const [screen, setScreen] = useState<Screen>("closed");
+  const [path, setPath] = useState("");
+  const [password, setPassword] = useState("");
+  const [entries, setEntries] = useState<string[]>([]);
+  const [name, setName] = useState("");
+  const [value, setValue] = useState("");
+  const [revealed, setRevealed] = useState<Entry | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    invoke<string>("default_vault_path").then(setPath).catch(() => setPath(""));
+  }, []);
+
+  async function run<T>(action: () => Promise<T>): Promise<T | undefined> {
+    setBusy(true);
+    setError("");
+    try { return await action(); }
+    catch (e) { setError(String(e)); return undefined; }
+    finally { setBusy(false); }
+  }
+
+  async function open(create: boolean) {
+    if (!path.trim() || password.length < 12) {
+      setError("Choose a vault path and use a master password of at least 12 characters.");
+      return;
+    }
+    const ok = await run(() => invoke("open_vault", { path, password, create }));
+    if (ok !== undefined) {
+      setScreen("open");
+      setPassword("");
+      await refresh();
+    }
+  }
+
+  async function refresh() {
+    const result = await run(() => invoke<string[]>("list_entries"));
+    if (result) setEntries(result);
+  }
+
+  async function addEntry(event: React.FormEvent) {
+    event.preventDefault();
+    if (!name.trim() || !value) return;
+    const ok = await run(() => invoke("put_entry", { name: name.trim(), value }));
+    if (ok !== undefined) {
+      setName("");
+      setValue("");
+      await refresh();
+    }
+  }
+
+  async function reveal(entryName: string) {
+    const result = await run(() => invoke<string>("get_entry", { name: entryName }));
+    if (result !== undefined) setRevealed({ name: entryName, value: result });
+  }
+
+  async function remove(entryName: string) {
+    const ok = await run(() => invoke("delete_entry", { name: entryName }));
+    if (ok !== undefined) {
+      if (revealed?.name === entryName) setRevealed(null);
+      await refresh();
+    }
+  }
+
+  async function lock() {
+    await run(() => invoke("lock_vault"));
+    setEntries([]);
+    setRevealed(null);
+    setScreen("closed");
+  }
+
+  return (
+    <main className="shell">
+      <header className="topbar">
+        <a className="brand" href="#" aria-label="CATNIP home"><span className="brand-mark"><Cat size={19} /></span><span>catnip<span className="brand-dot">.</span></span></a>
+        <div className="top-meta"><span className="status-dot" /> LOCAL ONLY <span className="meta-divider">/</span> ZERO-KNOWLEDGE</div>
+        {screen === "open" && <button className="lock-button" onClick={lock}><LockKeyhole size={15} /> Lock vault</button>}
+      </header>
+
+      {screen === "closed" ? (
+        <section className="gate">
+          <div className="eyebrow"><span /> YOUR PRIVATE SPACE</div>
+          <div className="hero-icon"><Cat size={30} strokeWidth={1.4} /></div>
+          <h1>Your secrets.<br /><em>Yours alone.</em></h1>
+          <p className="intro">A quiet place for the things that should stay yours. Encrypted on this device, unlocked only by you.</p>
+          <div className="gate-card">
+            <label htmlFor="vault-path">VAULT FILE</label>
+            <input id="vault-path" value={path} onChange={e => setPath(e.target.value)} placeholder="Path to vault.catnip" spellCheck={false} />
+            <label htmlFor="master-password">MASTER PASSWORD</label>
+            <div className="password-wrap">
+              <input id="master-password" type={showPassword ? "text" : "password"} value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 12 characters" onKeyDown={e => e.key === "Enter" && open(false)} />
+              <button className="icon-button" onClick={() => setShowPassword(!showPassword)} type="button" aria-label="Toggle password visibility">{showPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button>
+            </div>
+            <button className="primary-button" disabled={busy} onClick={() => open(false)}><UnlockKeyhole size={16} /> Unlock vault</button>
+            <button className="secondary-button" disabled={busy} onClick={() => open(true)}><Plus size={16} /> Create a new vault</button>
+          </div>
+          <div className="trust-line"><ShieldCheck size={15} /> Your master password never leaves this device.</div>
+        </section>
+      ) : (
+        <section className="workspace">
+          <div className="workspace-heading">
+            <div><div className="eyebrow"><span /> ENCRYPTED VAULT</div><h1>Your <em>private</em> things.</h1><p>Only you can read what lives here.</p></div>
+            <div className="count"><strong>{entries.length.toString().padStart(2, "0")}</strong><span>ENTRIES</span></div>
+          </div>
+          <div className="columns">
+            <section className="panel">
+              <div className="panel-heading"><span>YOUR ENTRIES</span><span>{entries.length} TOTAL</span></div>
+              {entries.length === 0 ? <div className="empty"><KeyRound size={23} /><strong>Nothing stored yet</strong><span>Add your first secret using the form.</span></div> :
+                <ul className="entry-list">{entries.map(item => <li key={item}><button className="entry-name" onClick={() => reveal(item)}><KeyRound size={16} />{item}</button><div className="entry-actions"><button className="icon-button" onClick={() => reveal(item)} aria-label={"Reveal " + item}><Eye size={16} /></button><button className="icon-button danger" onClick={() => remove(item)} aria-label={"Delete " + item}><Trash2 size={16} /></button></div></li>)}</ul>}
+              {revealed && <div className="revealed"><div><span>SECRET · {revealed.name}</span><button className="icon-button" onClick={() => setRevealed(null)} aria-label="Hide secret"><EyeOff size={16} /></button></div><pre>{revealed.value}</pre></div>}
+            </section>
+            <section className="panel add-panel">
+              <div className="panel-heading"><span>ADD A SECRET</span><Plus size={15} /></div>
+              <form onSubmit={addEntry}>
+                <label htmlFor="entry-name">NAME</label><input id="entry-name" value={name} onChange={e => setName(e.target.value)} placeholder="e.g. GitHub token" />
+                <label htmlFor="entry-value">SECRET VALUE</label><textarea id="entry-value" value={value} onChange={e => setValue(e.target.value)} placeholder="Paste or type a secret…" rows={5} />
+                <button className="primary-button" disabled={busy || !name.trim() || !value}><Plus size={16} /> Save encrypted</button>
+              </form>
+            </section>
+          </div>
+        </section>
+      )}
+
+      {error && <div className="error-toast" role="alert">{error}<button onClick={() => setError("")}>×</button></div>}
+      <footer><span>CATNIP © 2026</span><span>PRIVATE BY DESIGN <span className="footer-heart">♥</span></span></footer>
+    </main>
+  );
+}
