@@ -53,7 +53,7 @@ fn default_vault_path() -> Result<String, String> {
 }
 
 #[tauri::command]
-fn open_vault(path: String, password: String, create: bool, state: State<'_, AppState>) -> Result<(), String> {
+fn open_vault(path: String, password: String, create: bool, state: State<'_, AppState>) -> Result<bool, String> {
     if password.len() < 12 {
         return Err("master password must be at least 12 characters".into());
     }
@@ -68,14 +68,14 @@ fn open_vault(path: String, password: String, create: bool, state: State<'_, App
         persist(&session)?;
         let mut guard = state.0.lock().map_err(|_| "vault state is unavailable")?;
         *guard = Some(session);
-        return Ok(());
+        return Ok(true);
     } else {
         let bytes = fs::read(&path).map_err(|e| format!("cannot read vault: {e}"))?;
         decrypt_vault(&bytes, &pass).map_err(|e| e.to_string())?
     };
     let mut guard = state.0.lock().map_err(|_| "vault state is unavailable")?;
     *guard = Some(Session { path, password: pass, data });
-    Ok(())
+    Ok(true)
 }
 
 #[tauri::command]
@@ -93,31 +93,33 @@ fn get_entry(name: String, state: State<'_, AppState>) -> Result<String, String>
 }
 
 #[tauri::command]
-fn put_entry(name: String, value: String, state: State<'_, AppState>) -> Result<(), String> {
+fn put_entry(name: String, value: String, state: State<'_, AppState>) -> Result<bool, String> {
     if name.trim().is_empty() || value.is_empty() {
         return Err("name and value are required".into());
     }
     let mut guard = state.0.lock().map_err(|_| "vault state is unavailable")?;
     let session = guard.as_mut().ok_or("vault is locked")?;
     session.data.insert(name, value);
-    persist(session)
+    persist(session)?;
+    Ok(true)
 }
 
 #[tauri::command]
-fn delete_entry(name: String, state: State<'_, AppState>) -> Result<(), String> {
+fn delete_entry(name: String, state: State<'_, AppState>) -> Result<bool, String> {
     let mut guard = state.0.lock().map_err(|_| "vault state is unavailable")?;
     let session = guard.as_mut().ok_or("vault is locked")?;
     if session.data.remove(&name).is_none() {
         return Err("entry not found".into());
     }
-    persist(session)
+    persist(session)?;
+    Ok(true)
 }
 
 #[tauri::command]
-fn lock_vault(state: State<'_, AppState>) -> Result<(), String> {
+fn lock_vault(state: State<'_, AppState>) -> Result<bool, String> {
     let mut guard = state.0.lock().map_err(|_| "vault state is unavailable")?;
     *guard = None;
-    Ok(())
+    Ok(true)
 }
 
 fn main() {
