@@ -13,7 +13,9 @@ CATNIP is a local-first encrypted vault. This repository currently contains an e
 - Generate strong random passwords with the operating-system CSPRNG (12–128 characters, guaranteed character-class coverage) from the CLI or desktop app.
 - Encrypt and decrypt arbitrary files through the Rust Core, CLI and desktop app using a portable `.catnip` container.
 - Stream file encryption in authenticated 64 KiB XChaCha20-Poly1305 chunks; plaintext is not published unless the complete encrypted stream authenticates.
-- Argon2id key derivation (64 MiB, 3 iterations, 1 lane).
+- Argon2id key derivation (64 MiB, 3 iterations, 1 lane) wrapping a random 256-bit vault master key (VMK) in envelope v2.
+- Backward-compatible reads of v1 vaults; subsequent saves migrate them to the VMK-wrapped v2 envelope.
+- Native file and destination pickers in the desktop secure-transfer workflow.
 - XChaCha20-Poly1305 authenticated encryption with fresh random salt and nonce for each save.
 - Versioned JSON envelope with strict algorithm and KDF parameter validation.
 - Hidden terminal prompts for master passwords and secret values.
@@ -60,7 +62,7 @@ The desktop client defaults to the platform's local application data directory a
 
 ## Security boundary and limitations
 
-This is a local single-user MVP, not the complete product described in the architecture. It does **not** yet include a random VMK wrapped by a password-derived KEK, automatic device-to-device pairing, a sync server, an Axum/SQLite server, offline queue, conflict resolution, device pairing/revocation, recovery, or LOOM transport.
+This is a local single-user MVP, not the complete product described in the architecture. It does **not** yet include automatic device-to-device pairing, a sync server, an Axum/SQLite server, offline queue, conflict resolution, device pairing/revocation, recovery, or LOOM transport.
 
 The desktop UI necessarily receives a revealed secret as a JavaScript string when the user asks to reveal it. The CLI's `get` command prints secrets to stdout. Zeroization is best effort and cannot erase every copy made by an allocator, runtime, operating system, swap, crash dump or compromised endpoint.
 
