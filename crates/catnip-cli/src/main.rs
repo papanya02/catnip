@@ -104,7 +104,7 @@ fn run() -> Result<(), String> {
         Command::Get { name } => {
             let (data, _) = load(&path)?;
             let entry = data.get(&name).ok_or_else(|| format!("entry '{name}' not found"))?;
-            println!("{}", entry.value);
+            println!("{}", entry.value.as_str());
         }
         Command::List => {
             let (data, _) = load(&path)?;
