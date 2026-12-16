@@ -20,6 +20,7 @@ export default function App() {
   const [fileInput, setFileInput] = useState("");
   const [fileOutput, setFileOutput] = useState("");
   const [filePassphrase, setFilePassphrase] = useState("");
+  const [showFilePassphrase, setShowFilePassphrase] = useState(false);
   const [fileStatus, setFileStatus] = useState("");
 
   useEffect(() => {
@@ -84,6 +85,11 @@ export default function App() {
       if (revealed?.name === entryName) setRevealed(null);
       await refresh();
     }
+  }
+
+  async function generateTransferPassphrase() {
+    const generated = await run(() => invoke<string>("generate_secure_password", { length: 32 }));
+    if (generated) setFilePassphrase(generated);
   }
 
   async function transferFile(encrypt: boolean) {
@@ -179,7 +185,11 @@ export default function App() {
             <label htmlFor="file-output">OUTPUT FILE PATH</label>
             <input id="file-output" value={fileOutput} onChange={e => setFileOutput(e.target.value)} placeholder="Choose a new output path" spellCheck={false} />
             <label htmlFor="file-passphrase">TRANSFER PASSPHRASE</label>
-            <input id="file-passphrase" type="password" value={filePassphrase} onChange={e => setFilePassphrase(e.target.value)} placeholder="At least 12 bytes — share separately" />
+            <div className="password-wrap file-password-wrap">
+              <input id="file-passphrase" type={showFilePassphrase ? "text" : "password"} value={filePassphrase} onChange={e => setFilePassphrase(e.target.value)} placeholder="At least 12 bytes — share separately" />
+              <button className="icon-button" type="button" onClick={() => setShowFilePassphrase(!showFilePassphrase)} aria-label="Toggle transfer passphrase visibility">{showFilePassphrase ? <EyeOff size={17} /> : <Eye size={17} />}</button>
+            </div>
+            <button className="secondary-button generate-transfer" type="button" disabled={busy} onClick={generateTransferPassphrase}><Sparkles size={15} /> Generate random passphrase</button>
             <div className="file-actions">
               <button className="primary-button" disabled={busy} onClick={() => transferFile(true)}><LockKeyhole size={15} /> Encrypt file</button>
               <button className="secondary-button" disabled={busy} onClick={() => transferFile(false)}><UnlockKeyhole size={15} /> Decrypt file</button>
