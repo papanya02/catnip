@@ -97,7 +97,7 @@ fn run() -> Result<(), String> {
             if name.trim().is_empty() { return Err("entry name cannot be empty".into()); }
             let (mut data, pass) = load(&path)?;
             let value = password("Secret value (input hidden): ")?;
-            data.insert(name.clone(), value);
+            data.insert(name.clone(), value.to_string());
             save(&path, &data, &pass)?;
             println!("Saved '{name}'.");
         }
