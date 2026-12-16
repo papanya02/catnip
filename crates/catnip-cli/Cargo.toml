@@ -13,3 +13,5 @@ path = "src/main.rs"
 catnip-core = { path = "../catnip-core" }
 clap.workspace = true
 rpassword.workspace = true
+
+zeroize.workspace = true
