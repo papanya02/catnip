@@ -120,9 +120,7 @@ export default function App() {
     const selected = await run(() => saveFileDialog({
       title: encrypt ? "Save encrypted CATNIP file" : "Save decrypted file",
       defaultPath: defaultName,
-      filters: encrypt
-        ? [{ name: "CATNIP encrypted file", extensions: ["catnip"] }]
-        : [{ name: "All files", extensions: ["*"] }]
+      filters: encrypt ? [{ name: "CATNIP encrypted file", extensions: ["catnip"] }] : undefined
     }));
     if (typeof selected === "string") setFileOutput(selected);
   }
@@ -154,9 +152,11 @@ export default function App() {
       return;
     }
     const ok = await run(() => invoke<boolean>("change_master_password", { newPassword: newMasterPassword }));
-    setNewMasterPassword("");
-    setConfirmNewMasterPassword("");
-    if (ok === true) setVaultStatus("Master password changed. Keep the new password safe.");
+    if (ok === true) {
+      setNewMasterPassword("");
+      setConfirmNewMasterPassword("");
+      setVaultStatus("Master password changed. Keep the new password safe.");
+    }
   }
 
   async function createVaultBackup() {
