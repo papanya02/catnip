@@ -1,4 +1,4 @@
-use catnip_core::{decrypt_vault, encrypt_vault, VaultData};
+use catnip_core::{decrypt_vault, encrypt_vault, generate_password, VaultData};
 use clap::{Parser, Subcommand};
 use std::{fs, io::{Read, Write}, path::{Path, PathBuf}};
 use zeroize::Zeroizing;
@@ -25,6 +25,12 @@ enum Command {
     List,
     /// Delete an entry.
     Delete { name: String },
+    /// Generate a strong random password and print it to stdout.
+    Generate {
+        /// Password length (12–128 characters).
+        #[arg(long, default_value_t = 24)]
+        length: usize,
+    },
 }
 
 fn default_path() -> Result<PathBuf, String> {
@@ -106,6 +112,9 @@ fn run() -> Result<(), String> {
             if data.remove(&name).is_none() { return Err(format!("entry '{name}' not found")); }
             save(&path, &data, &pass)?;
             println!("Deleted '{name}'.");
+        }
+        Command::Generate { length } => {
+            println!("{}", generate_password(length).map_err(|e| e.to_string())?);
         }
     }
     Ok(())
