@@ -32,9 +32,11 @@ The current MVP derives an encryption key directly from the master password. A s
 - [x] Local encrypted persistence.
 - [x] Vault create, unlock, lock and basic CRUD.
 - [x] Core crypto unit tests.
-- [ ] Random VMK generation and KEK-based VMK wrapping.
+- [x] Random VMK generation and KEK-based VMK wrapping (vault envelope v2).
+- [x] Backward-compatible v1 reader; successful subsequent writes migrate to v2.
 - [ ] Explicit schema migrations and recovery from interrupted writes.
-- [ ] Stronger negative, property-based and integration tests.
+- [x] Negative and backward-compatibility tests for v1/v2 envelopes.
+- [ ] Property-based and integration tests.
 - [ ] Encrypted export/import and backup verification.
 
 ## Stage 2 — CLI
@@ -55,7 +57,8 @@ The current MVP derives an encryption key directly from the master password. A s
 - [x] Lock command and in-memory session state.
 - [ ] Clipboard best-effort protections and configurable auto-lock.
 - [ ] Keyboard accessibility and UI workflow tests.
-- [ ] Native file picker, settings and secure backup workflow.
+- [x] Native file and destination pickers for encrypted file transfer.
+- [ ] Settings and secure backup workflow.
 - [x] Desktop secure file encrypt/decrypt workflow (path-based in this increment).
 - [ ] Windows/macOS build and packaging verification.
 
