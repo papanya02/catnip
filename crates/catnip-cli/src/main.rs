@@ -107,9 +107,9 @@ where
 }
 
 fn run() -> Result<(), String> {
-    let cli = Cli::parse();
-    let vault_path = || cli.vault.clone().map(Ok).unwrap_or_else(default_path);
-    match cli.command {
+    let Cli { vault, command } = Cli::parse();
+    let vault_path = || vault.clone().map(Ok).unwrap_or_else(default_path);
+    match command {
         Command::Init => {
             let path = vault_path()?;
             if path.exists() { return Err(format!("{} already exists", path.display())); }
