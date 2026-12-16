@@ -12,14 +12,16 @@ use zeroize::Zeroizing;
 use crate::VaultData;
 
 /// Current encrypted file format. Changes require an explicit migration path.
-pub const FORMAT_VERSION: u32 = 1;
+pub const FORMAT_VERSION: u32 = 2;
 const SALT_LEN: usize = 16;
 const NONCE_LEN: usize = 24;
 pub(crate) const KEY_LEN: usize = 32;
 const MEMORY_KIB: u32 = 64 * 1024;
 const ITERATIONS: u32 = 3;
 const LANES: u32 = 1;
-const AAD: &[u8] = b"CATNIP-VAULT\0v1";
+const AAD_V1: &[u8] = b"CATNIP-VAULT\0v1";
+const AAD_V2: &[u8] = b"CATNIP-VAULT\0v2";
+const KEY_WRAP_AAD: &[u8] = b"CATNIP-VMK-WRAP\0v2";
 const MAX_PLAINTEXT_SIZE: usize = 16 * 1024 * 1024;
 const MAX_ENVELOPE_SIZE: usize = 24 * 1024 * 1024;
 
@@ -58,6 +60,10 @@ struct Envelope {
     salt: String,
     nonce: String,
     ciphertext: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    key_nonce: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    wrapped_key: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
