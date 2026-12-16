@@ -1,6 +1,6 @@
 use catnip_core::{decrypt_vault, encrypt_vault, VaultData};
 use clap::{Parser, Subcommand};
-use std::{fs, io::Write, path::{Path, PathBuf}};
+use std::{fs, io::{Read, Write}, path::{Path, PathBuf}};
 use zeroize::Zeroizing;
 
 #[derive(Parser)]
@@ -39,7 +39,11 @@ fn password(prompt: &str) -> Result<Zeroizing<String>, String> {
 }
 
 fn load(path: &Path) -> Result<(VaultData, Zeroizing<String>), String> {
-    let bytes = fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let file = fs::File::open(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let mut bytes = Vec::new();
+    file.take((24 * 1024 * 1024 + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     let pass = password("Master password: ")?;
     let data = decrypt_vault(&bytes, &pass).map_err(|e| e.to_string())?;
     Ok((data, pass))
@@ -47,14 +51,8 @@ fn load(path: &Path) -> Result<(VaultData, Zeroizing<String>), String> {
 
 fn save(path: &Path, data: &VaultData, pass: &str) -> Result<(), String> {
     let bytes = encrypt_vault(data, pass).map_err(|e| e.to_string())?;
-    let parent = path.parent().ok_or("vault path has no parent directory")?;
+    let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     fs::create_dir_all(parent).map_err(|e| format!("cannot create vault directory: {e}"))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(parent, fs::Permissions::from_mode(0o700))
-            .map_err(|e| format!("cannot secure vault directory permissions: {e}"))?;
-    }
     let mut temporary = tempfile::NamedTempFile::new_in(parent)
         .map_err(|e| format!("cannot create temporary vault: {e}"))?;
     temporary.write_all(&bytes)
