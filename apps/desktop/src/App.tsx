@@ -17,6 +17,11 @@ export default function App() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [fileInput, setFileInput] = useState("");
+  const [fileOutput, setFileOutput] = useState("");
+  const [filePassphrase, setFilePassphrase] = useState("");
+  const [showFilePassphrase, setShowFilePassphrase] = useState(false);
+  const [fileStatus, setFileStatus] = useState("");
 
   useEffect(() => {
     invoke<string>("default_vault_path").then(setPath).catch(() => setPath(""));
@@ -79,6 +84,31 @@ export default function App() {
     if (ok === true) {
       if (revealed?.name === entryName) setRevealed(null);
       await refresh();
+    }
+  }
+
+  async function generateTransferPassphrase() {
+    const generated = await run(() => invoke<string>("generate_secure_password", { length: 32 }));
+    if (generated) setFilePassphrase(generated);
+  }
+
+  async function transferFile(encrypt: boolean) {
+    setFileStatus("");
+    if (!fileInput.trim() || !fileOutput.trim() || new TextEncoder().encode(filePassphrase).length < 12) {
+      setError("Enter input and output paths and a passphrase of at least 12 bytes.");
+      return;
+    }
+    const command = encrypt ? "encrypt_file_for_transfer" : "decrypt_file_from_transfer";
+    const ok = await run(() => invoke<boolean>(command, {
+      input: fileInput.trim(),
+      output: fileOutput.trim(),
+      password: filePassphrase
+    }));
+    setFilePassphrase("");
+    if (ok === true) {
+      setFileStatus(encrypt
+        ? "Encrypted file created. Send the passphrase to the recipient through a different channel."
+        : "File authenticated and decrypted successfully.");
     }
   }
 
@@ -147,6 +177,26 @@ export default function App() {
               </form>
             </section>
           </div>
+          <section className="panel file-panel">
+            <div className="panel-heading"><span>SECURE FILE TRANSFER</span><LockKeyhole size={15} /></div>
+            <p className="file-description">Encrypt any file before sending it to another device. The recipient can decrypt it with the same passphrase. CATNIP never uploads your file.</p>
+            <label htmlFor="file-input">SOURCE FILE PATH</label>
+            <input id="file-input" value={fileInput} onChange={e => setFileInput(e.target.value)} placeholder="Path to the original file" spellCheck={false} />
+            <label htmlFor="file-output">OUTPUT FILE PATH</label>
+            <input id="file-output" value={fileOutput} onChange={e => setFileOutput(e.target.value)} placeholder="Choose a new output path" spellCheck={false} />
+            <label htmlFor="file-passphrase">TRANSFER PASSPHRASE</label>
+            <div className="password-wrap file-password-wrap">
+              <input id="file-passphrase" type={showFilePassphrase ? "text" : "password"} value={filePassphrase} onChange={e => setFilePassphrase(e.target.value)} placeholder="At least 12 bytes — share separately" />
+              <button className="icon-button" type="button" onClick={() => setShowFilePassphrase(!showFilePassphrase)} aria-label="Toggle transfer passphrase visibility">{showFilePassphrase ? <EyeOff size={17} /> : <Eye size={17} />}</button>
+            </div>
+            <button className="secondary-button generate-transfer" type="button" disabled={busy} onClick={generateTransferPassphrase}><Sparkles size={15} /> Generate random passphrase</button>
+            <div className="file-actions">
+              <button className="primary-button" disabled={busy} onClick={() => transferFile(true)}><LockKeyhole size={15} /> Encrypt file</button>
+              <button className="secondary-button" disabled={busy} onClick={() => transferFile(false)}><UnlockKeyhole size={15} /> Decrypt file</button>
+            </div>
+            {fileStatus && <p className="file-status" role="status">{fileStatus}</p>}
+            <p className="file-warning">Use a long, unique passphrase and send it through a different channel than the encrypted file. Existing output files are never overwritten.</p>
+          </section>
         </section>
       )}
 

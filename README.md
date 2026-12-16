@@ -11,6 +11,8 @@ CATNIP is a local-first encrypted vault. This repository currently contains an e
 - Create, unlock and lock a local encrypted vault.
 - Add/replace, retrieve, list and delete named secrets.
 - Generate strong random passwords with the operating-system CSPRNG (12–128 characters, guaranteed character-class coverage) from the CLI or desktop app.
+- Encrypt and decrypt arbitrary files through the Rust Core, CLI and desktop app using a portable `.catnip` container.
+- Stream file encryption in authenticated 64 KiB XChaCha20-Poly1305 chunks; plaintext is not published unless the complete encrypted stream authenticates.
 - Argon2id key derivation (64 MiB, 3 iterations, 1 lane).
 - XChaCha20-Poly1305 authenticated encryption with fresh random salt and nonce for each save.
 - Versioned JSON envelope with strict algorithm and KDF parameter validation.
@@ -31,9 +33,11 @@ cargo run -p catnip --release -- get email
 cargo run -p catnip --release -- list
 cargo run -p catnip --release -- delete email
 cargo run -p catnip --release -- generate --length 32
+cargo run -p catnip --release -- encrypt ./report.pdf ./report.pdf.catnip
+cargo run -p catnip --release -- decrypt ./report.pdf.catnip ./report-restored.pdf
 ```
 
-The default vault location uses the operating system's per-user local data directory. Pass `--vault /absolute/path/to/file` before the subcommand to choose a different file. Secret values are prompted interactively and are not placed in shell history. The `get` and `generate` commands intentionally print their output to stdout; avoid shell logging or piping secrets into untrusted commands.
+File encryption and decryption prompt for a hidden passphrase of at least 12 bytes. Send the encrypted `.catnip` file over any channel, but deliver the passphrase through a different channel. The desktop app offers the same workflow with source and destination paths. Existing output files are never overwritten. The default vault location uses the operating system's per-user local data directory. Pass `--vault /absolute/path/to/file` before the subcommand to choose a different file. Secret values are prompted interactively and are not placed in shell history. The `get` and `generate` commands intentionally print their output to stdout; avoid shell logging or piping secrets into untrusted commands.
 
 ## Desktop quick start
 
@@ -56,7 +60,7 @@ The desktop client defaults to the platform's local application data directory a
 
 ## Security boundary and limitations
 
-This is a local single-user MVP, not the complete product described in the architecture. It does **not** yet include a random VMK wrapped by a password-derived KEK, encrypted attachments, remote sync, an Axum/SQLite server, offline queue, conflict resolution, device pairing/revocation, recovery, or LOOM transport.
+This is a local single-user MVP, not the complete product described in the architecture. It does **not** yet include a random VMK wrapped by a password-derived KEK, automatic device-to-device pairing, a sync server, an Axum/SQLite server, offline queue, conflict resolution, device pairing/revocation, recovery, or LOOM transport.
 
 The desktop UI necessarily receives a revealed secret as a JavaScript string when the user asks to reveal it. The CLI's `get` command prints secrets to stdout. Zeroization is best effort and cannot erase every copy made by an allocator, runtime, operating system, swap, crash dump or compromised endpoint.
 
