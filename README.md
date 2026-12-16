@@ -2,55 +2,76 @@
 
 **Everything private. Everywhere.**
 
-CATNIP is a local-first encrypted vault for passwords, developer secrets, secure notes, SSH credentials and private files. It is designed to work without an account, mandatory cloud service or network connection.
+CATNIP is a local-first encrypted vault. This repository currently contains an early, single-user local MVP: a Rust encryption core, terminal client and Tauri 2 desktop client.
 
-> **Development status: architecture and repository foundation. Not a usable release.**
->
-> This repository currently contains the initial product/security documentation. The desktop client, CLI, local vault engine, cryptographic implementation, synchronization service and LOOM adapter have not yet been implemented. Do not store real credentials in CATNIP until a tested release is explicitly announced.
+> **Security status: experimental.** The local encrypted-vault flow is implemented and CI-tested, but CATNIP has not received an independent security audit. Do not use it as the sole copy of irreplaceable credentials.
 
-## Principles
+## Implemented
 
-- Local-first and offline-capable.
-- Client-side encryption before persistence or synchronization.
-- No mandatory account, cloud, telemetry or advertising.
-- Separate vault-at-rest cryptography from communication security.
-- Reuse established cryptographic libraries; do not invent primitives.
-- Transparent security claims and limitations.
+- Create, unlock and lock a local encrypted vault.
+- Add/replace, retrieve, list and delete named secrets.
+- Argon2id key derivation (64 MiB, 3 iterations, 1 lane).
+- XChaCha20-Poly1305 authenticated encryption with fresh random salt and nonce for each save.
+- Versioned JSON envelope with strict algorithm and KDF parameter validation.
+- Hidden terminal prompts for master passwords and secret values.
+- Zeroizing wrappers for in-memory entry values and decrypted plaintext buffers. Secret-bearing model types intentionally do not implement `Debug`.
+- Atomic temporary-file replacement; restrictive 0700/0600 permissions on Unix.
+- Tauri 2 + React desktop UI for create/unlock, list, add, reveal, delete and lock.
+- GitHub Actions checks for Rust formatting, Clippy, tests, and frontend production build.
 
-## Planned components
+## CLI quick start
 
-| Component | Responsibility | Status |
-|---|---|---|
-| `catnip-crypto` | Argon2id, key hierarchy, authenticated encryption | Planned |
-| `catnip-model` | Versioned vault and entry contracts | Planned |
-| `catnip-core` | Vault lifecycle and business logic | Planned |
-| `catnip-storage` | Encrypted local persistence and migrations | Planned |
-| `catnip-sync` | Offline queue, revisions and conflict handling | Planned |
-| `catnip-loom` | Optional LOOM identity/session adapter | Review required |
-| `catnip-cli` | Native terminal client | Planned |
-| Desktop | Tauri 2 + React + TypeScript | Planned |
-| Server | Axum API storing opaque ciphertext | Planned |
+Requires Rust stable.
 
-## Security boundary
+```sh
+cargo run -p catnip --release -- init
+cargo run -p catnip --release -- put email
+cargo run -p catnip --release -- get email
+cargo run -p catnip --release -- list
+cargo run -p catnip --release -- delete email
+```
 
-CATNIP vault encryption protects data at rest and in exported/synchronized objects. LOOM, if and when it is safe to integrate, protects authenticated peer communication. Neither layer substitutes for the other.
+The default vault location uses the operating system's per-user local data directory. Pass `--vault /absolute/path/to/file` before the subcommand to choose a different file. Secret values are prompted interactively and are not placed in shell history. The `get` command intentionally prints the requested secret to stdout.
 
-The server is intended to store ciphertext and limited operational metadata only. It must never receive the master password, vault master key, plaintext entries or private device keys.
+## Desktop quick start
 
-See:
-- [Architecture](docs/ARCHITECTURE.md)
-- [Security model](docs/SECURITY_MODEL.md)
-- [Cryptographic design](docs/CRYPTOGRAPHY.md)
-- [Threat model](docs/THREAT_MODEL.md)
-- [LOOM compatibility and security review](docs/LOOM_COMPATIBILITY.md)
-- [Synchronization protocol](docs/SYNC_PROTOCOL.md)
-- [Data format](docs/DATA_FORMAT.md)
-- [Roadmap](docs/ROADMAP.md)
+Requires Node.js 22+, Rust stable and the [Tauri 2 platform prerequisites](https://v2.tauri.app/start/prerequisites/).
+
+```sh
+cd apps/desktop
+npm install
+npm run tauri dev
+```
+
+The desktop client defaults to the platform's local application data directory and also accepts a custom vault path.
+
+## Workspace
+
+- `crates/catnip-core` — encrypted envelope, KDF, AEAD and vault data model.
+- `crates/catnip-cli` — terminal application.
+- `apps/desktop` — Tauri 2 + React desktop client.
+- `docs/` — architecture, cryptographic design, threat model, format, sync and LOOM review.
+
+## Security boundary and limitations
+
+This is a local single-user MVP, not the complete product described in the architecture. It does **not** yet include a random VMK wrapped by a password-derived KEK, encrypted attachments, remote sync, an Axum/SQLite server, offline queue, conflict resolution, device pairing/revocation, recovery, or LOOM transport.
+
+The desktop UI necessarily receives a revealed secret as a JavaScript string when the user asks to reveal it. The CLI's `get` command prints secrets to stdout. Zeroization is best effort and cannot erase every copy made by an allocator, runtime, operating system, swap, crash dump or compromised endpoint.
+
+Back up the encrypted vault file. The master password cannot be recovered if lost. Do not treat this experimental MVP as a production-grade password manager.
+
+## Design documents
+
+- Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- Security model: [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md)
+- Cryptographic design and implementation status: [docs/CRYPTOGRAPHY.md](docs/CRYPTOGRAPHY.md)
+- Threat model: [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)
+- LOOM compatibility review: [docs/LOOM_COMPATIBILITY.md](docs/LOOM_COMPATIBILITY.md)
+- Synchronization protocol: [docs/SYNC_PROTOCOL.md](docs/SYNC_PROTOCOL.md)
+- Data format: [docs/DATA_FORMAT.md](docs/DATA_FORMAT.md)
+- MVP scope: [docs/MVP.md](docs/MVP.md)
+- Roadmap: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## License
 
-CATNIP is licensed under Apache-2.0. See [LICENSE](LICENSE).
-
-## Safety notice
-
-CATNIP is not independently audited. No production security guarantee is made. The documents describe intended architecture, not proof that the described controls exist in executable code.
+Apache-2.0. See [LICENSE](LICENSE).

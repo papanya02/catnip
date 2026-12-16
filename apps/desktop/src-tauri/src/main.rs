@@ -1,0 +1,142 @@
+use catnip_core::{decrypt_vault, encrypt_vault, VaultData};
+use std::{
+    fs,
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
+use tauri::State;
+use zeroize::Zeroizing;
+
+#[derive(Default)]
+struct AppState(Mutex<Option<Session>>);
+
+struct Session {
+    path: PathBuf,
+    password: Zeroizing<String>,
+    data: VaultData,
+}
+
+fn persist(path: &Path, data: &VaultData, password: &str) -> Result<(), String> {
+    let bytes = encrypt_vault(data, password).map_err(|e| e.to_string())?;
+    let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let parent_existed = parent.exists();
+    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    if !parent_existed {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(parent, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+    }
+    let mut temporary = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+    temporary.write_all(&bytes).map_err(|e| e.to_string())?;
+    temporary.as_file().sync_all().map_err(|e| e.to_string())?;
+    temporary
+        .persist(path)
+        .map_err(|e| format!("cannot atomically replace vault: {}", e.error))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn default_vault_path() -> Result<String, String> {
+    let base = dirs::data_local_dir().ok_or("could not determine user data directory")?;
+    Ok(base.join("catnip").join("vault.catnip").to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn open_vault(path: String, password: String, create: bool, state: State<'_, AppState>) -> Result<bool, String> {
+    if password.len() < 12 {
+        return Err("master password must be at least 12 bytes".into());
+    }
+    let path = PathBuf::from(path);
+    let pass = Zeroizing::new(password);
+    let data = if create {
+        if path.exists() {
+            return Err("vault file already exists".into());
+        }
+        let data = VaultData::default();
+        let session = Session { path, password: pass, data };
+        persist(&session.path, &session.data, &session.password)?;
+        let mut guard = state.0.lock().map_err(|_| "vault state is unavailable")?;
+        *guard = Some(session);
+        return Ok(true);
+    } else {
+        let file = fs::File::open(&path).map_err(|e| format!("cannot read vault: {e}"))?;
+        let mut bytes = Vec::new();
+        file.take((24 * 1024 * 1024 + 1) as u64)
+            .read_to_end(&mut bytes)
+            .map_err(|e| format!("cannot read vault: {e}"))?;
+        decrypt_vault(&bytes, &pass).map_err(|e| e.to_string())?
+    };
+    let mut guard = state.0.lock().map_err(|_| "vault state is unavailable")?;
+    *guard = Some(Session { path, password: pass, data });
+    Ok(true)
+}
+
+#[tauri::command]
+fn list_entries(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    let guard = state.0.lock().map_err(|_| "vault state is unavailable")?;
+    let session = guard.as_ref().ok_or("vault is locked")?;
+    Ok(session.data.entries.keys().cloned().collect())
+}
+
+#[tauri::command]
+fn get_entry(name: String, state: State<'_, AppState>) -> Result<String, String> {
+    let guard = state.0.lock().map_err(|_| "vault state is unavailable")?;
+    let session = guard.as_ref().ok_or("vault is locked")?;
+    session.data.get(&name).map(|entry| entry.value.to_string()).ok_or_else(|| "entry not found".into())
+}
+
+#[tauri::command]
+fn put_entry(name: String, value: String, state: State<'_, AppState>) -> Result<bool, String> {
+    if name.trim().is_empty() || value.is_empty() {
+        return Err("name and value are required".into());
+    }
+    let mut guard = state.0.lock().map_err(|_| "vault state is unavailable")?;
+    let session = guard.as_mut().ok_or("vault is locked")?;
+    let mut updated = session.data.clone();
+    updated.insert(name, value);
+    persist(&session.path, &updated, &session.password)?;
+    session.data = updated;
+    Ok(true)
+}
+
+#[tauri::command]
+fn delete_entry(name: String, state: State<'_, AppState>) -> Result<bool, String> {
+    let mut guard = state.0.lock().map_err(|_| "vault state is unavailable")?;
+    let session = guard.as_mut().ok_or("vault is locked")?;
+    let mut updated = session.data.clone();
+    if updated.remove(&name).is_none() {
+        return Err("entry not found".into());
+    }
+    persist(&session.path, &updated, &session.password)?;
+    session.data = updated;
+    Ok(true)
+}
+
+#[tauri::command]
+fn lock_vault(state: State<'_, AppState>) -> Result<bool, String> {
+    let mut guard = state.0.lock().map_err(|_| "vault state is unavailable")?;
+    *guard = None;
+    Ok(true)
+}
+
+fn main() {
+    tauri::Builder::default()
+        .manage(AppState::default())
+        .invoke_handler(tauri::generate_handler![
+            default_vault_path,
+            open_vault,
+            list_entries,
+            get_entry,
+            put_entry,
+            delete_entry,
+            lock_vault
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running CATNIP desktop");
+}

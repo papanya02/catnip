@@ -1,35 +1,57 @@
 # Roadmap
 
-This roadmap describes intended work, not completed features.
+This roadmap distinguishes shipped code in the current MVP branch from planned architecture. A checked box means code exists; it does not imply an independent security audit.
+
+## Current MVP — implemented slice
+
+- [x] Rust workspace with core, CLI and Tauri desktop backend.
+- [x] Versioned encrypted vault envelope.
+- [x] Argon2id key derivation and XChaCha20-Poly1305 authenticated encryption.
+- [x] Fresh random salt and nonce for each save.
+- [x] Zeroizing wrappers for derived keys, serialized plaintext buffers, master-password buffers and entry values.
+- [x] Local atomic file persistence with restrictive Unix permissions.
+- [x] CLI: init, put, get, list and delete.
+- [x] Desktop: create/unlock, list, add, reveal, delete and lock.
+- [x] Crypto unit tests and CI for Rust lint/tests and frontend build.
+
+The current MVP derives an encryption key directly from the master password. A separate random vault master key (VMK), wrapped by a KEK, is a future format revision and is not implemented yet.
 
 ## Stage 0 — Repository and security foundation
 - [x] Inspect existing CATNIP repository and license.
 - [x] Inspect LOOM/NEXUS source, docs and license.
 - [x] Document LOOM compatibility and integration security gate.
 - [x] Establish architecture, security and threat-model documents.
-- [ ] Add Rust workspace and CI after a Rust toolchain is available.
-- [ ] Verify current dependency versions, advisories and licenses.
+- [x] Add Rust workspace and CI.
+- [ ] Verify all dependency versions, advisories and licenses.
 
-## Stage 1 — Local vault
-- [ ] Versioned model and encrypted data format.
-- [ ] Argon2id KEK derivation and random VMK wrapping.
-- [ ] XChaCha20-Poly1305 object encryption with authenticated metadata.
-- [ ] Local encrypted persistence and migrations.
-- [ ] Vault create, unlock, lock and CRUD.
-- [ ] Unit, negative and integration tests.
+## Stage 1 — Local vault hardening
+- [x] Versioned model and encrypted data format.
+- [x] Argon2id derivation and XChaCha20-Poly1305 encryption.
+- [x] Local encrypted persistence.
+- [x] Vault create, unlock, lock and basic CRUD.
+- [x] Core crypto unit tests.
+- [ ] Random VMK generation and KEK-based VMK wrapping.
+- [ ] Explicit schema migrations and recovery from interrupted writes.
+- [ ] Stronger negative, property-based and integration tests.
+- [ ] Encrypted export/import and backup verification.
 
 ## Stage 2 — CLI
-- [ ] Secure password input.
-- [ ] Init/unlock/lock/status.
-- [ ] CRUD, search, organization and password generator.
+- [x] Hidden password and secret input.
+- [x] Vault initialization.
+- [x] Add/replace, get, list and delete entries.
+- [ ] Separate interactive unlock/lock session and status.
+- [ ] Search, organization and password generator.
 - [ ] Encrypted backup and restore.
 - [ ] CLI integration tests.
 
 ## Stage 3 — Desktop
-- [ ] Tauri 2 + React + TypeScript.
-- [ ] Onboarding, vault unlock and core item workflows.
-- [ ] Clipboard best-effort protections and auto-lock.
+- [x] Tauri 2 + React + TypeScript.
+- [x] Create/unlock vault and core item workflows.
+- [x] Lock command and in-memory session state.
+- [ ] Clipboard best-effort protections and configurable auto-lock.
 - [ ] Keyboard accessibility and UI workflow tests.
+- [ ] Native file picker, settings and secure backup workflow.
+- [ ] Windows/macOS build and packaging verification.
 
 ## Stage 4 — Sync and server
 - [ ] Versioned sync protocol and opaque ciphertext API.
