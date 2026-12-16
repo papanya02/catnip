@@ -49,7 +49,7 @@ fn default_vault_path() -> Result<String, String> {
 #[tauri::command]
 fn open_vault(path: String, password: String, create: bool, state: State<'_, AppState>) -> Result<bool, String> {
     if password.len() < 12 {
-        return Err("master password must be at least 12 characters".into());
+        return Err("master password must be at least 12 bytes".into());
     }
     let path = PathBuf::from(path);
     let pass = Zeroizing::new(password);
