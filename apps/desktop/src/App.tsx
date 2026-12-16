@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Cat, Eye, EyeOff, KeyRound, LockKeyhole, Plus, ShieldCheck, Trash2, UnlockKeyhole } from "lucide-react";
+import { Cat, Eye, EyeOff, KeyRound, LockKeyhole, Plus, ShieldCheck, Sparkles, Trash2, UnlockKeyhole } from "lucide-react";
 
 type Screen = "closed" | "open";
 type Entry = { name: string; value?: string };
@@ -62,6 +62,11 @@ export default function App() {
       setValue("");
       await refresh();
     }
+  }
+
+  async function generateSecret() {
+    const generated = await run(() => invoke<string>("generate_secure_password", { length: 24 }));
+    if (generated) setValue(generated);
   }
 
   async function reveal(entryName: string) {
@@ -137,6 +142,7 @@ export default function App() {
               <form onSubmit={addEntry}>
                 <label htmlFor="entry-name">NAME</label><input id="entry-name" value={name} onChange={e => setName(e.target.value)} placeholder="e.g. GitHub token" />
                 <label htmlFor="entry-value">SECRET VALUE</label><textarea id="entry-value" value={value} onChange={e => setValue(e.target.value)} placeholder="Paste or type a secret…" rows={5} />
+                <button className="secondary-button" type="button" disabled={busy} onClick={generateSecret}><Sparkles size={15} /> Generate strong password</button>
                 <button className="primary-button" disabled={busy || !name.trim() || !value}><Plus size={16} /> Save encrypted</button>
               </form>
             </section>
