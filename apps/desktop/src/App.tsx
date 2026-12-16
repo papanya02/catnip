@@ -35,7 +35,7 @@ export default function App() {
       return;
     }
     const ok = await run(() => invoke("open_vault", { path, password, create }));
-    if (ok !== undefined) {
+    if (ok === true) {
       setScreen("open");
       setPassword("");
       await refresh();
@@ -51,7 +51,7 @@ export default function App() {
     event.preventDefault();
     if (!name.trim() || !value) return;
     const ok = await run(() => invoke("put_entry", { name: name.trim(), value }));
-    if (ok !== undefined) {
+    if (ok === true) {
       setName("");
       setValue("");
       await refresh();
@@ -65,7 +65,7 @@ export default function App() {
 
   async function remove(entryName: string) {
     const ok = await run(() => invoke("delete_entry", { name: entryName }));
-    if (ok !== undefined) {
+    if (ok === true) {
       if (revealed?.name === entryName) setRevealed(null);
       await refresh();
     }
