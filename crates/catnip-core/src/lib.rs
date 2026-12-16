@@ -6,6 +6,6 @@
 mod crypto;
 mod model;
 
-pub use crypto::{decrypt_vault, encrypt_vault, CryptoError, FORMAT_VERSION};
+pub use crypto::{decrypt_vault, encrypt_vault, generate_password, CryptoError, FORMAT_VERSION};
 pub use model::{Entry, VaultData};
 
