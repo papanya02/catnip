@@ -27,6 +27,8 @@ pub enum CryptoError {
     UnsupportedVersion(u32),
     #[error("invalid encrypted vault encoding")]
     InvalidEncoding,
+    #[error("vault file exceeds the 16 MiB MVP size limit")]
+    VaultTooLarge,
     #[error("vault authentication failed (wrong password or damaged file)")]
     AuthenticationFailed,
     #[error("could not serialize vault: {0}")]
@@ -100,6 +102,9 @@ pub fn encrypt_vault(data: &VaultData, password: &str) -> Result<Vec<u8>, Crypto
 /// Authenticates and decrypts a vault. Authentication errors intentionally do
 /// not reveal whether the password was wrong or the ciphertext was modified.
 pub fn decrypt_vault(bytes: &[u8], password: &str) -> Result<VaultData, CryptoError> {
+    if bytes.len() > MAX_VAULT_SIZE {
+        return Err(CryptoError::VaultTooLarge);
+    }
     let envelope: Envelope = serde_json::from_slice(bytes).map_err(|_| CryptoError::InvalidEncoding)?;
     if envelope.format != "catnip-vault" {
         return Err(CryptoError::InvalidEncoding);
