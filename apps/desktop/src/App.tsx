@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { open as openFileDialog, save as saveFileDialog } from "@tauri-apps/plugin-dialog";
 import { Cat, Eye, EyeOff, KeyRound, LockKeyhole, Plus, ShieldCheck, Sparkles, Trash2, UnlockKeyhole } from "lucide-react";
 
 type Screen = "closed" | "open";
@@ -92,6 +93,37 @@ export default function App() {
     if (generated) setFilePassphrase(generated);
   }
 
+
+  async function chooseInputFile() {
+    const selected = await run(() => openFileDialog({
+      multiple: false,
+      directory: false,
+      title: "Choose a file to encrypt or decrypt"
+    }));
+    if (typeof selected === "string") {
+      setFileInput(selected);
+      setFileOutput("");
+      setFileStatus("");
+    }
+  }
+
+  async function chooseOutputFile(encrypt: boolean) {
+    if (!fileInput.trim()) {
+      setError("Choose a source file first.");
+      return;
+    }
+    const sourceName = fileInput.slice(Math.max(fileInput.lastIndexOf("/"), fileInput.lastIndexOf("\\")) + 1) || "file";
+    const defaultName = encrypt ? sourceName + ".catnip" : sourceName.replace(/\.catnip$/i, ".restored");
+    const selected = await run(() => saveFileDialog({
+      title: encrypt ? "Save encrypted CATNIP file" : "Save decrypted file",
+      defaultPath: defaultName,
+      filters: encrypt
+        ? [{ name: "CATNIP encrypted file", extensions: ["catnip"] }]
+        : [{ name: "All files", extensions: ["*"] }]
+    }));
+    if (typeof selected === "string") setFileOutput(selected);
+  }
+
   async function transferFile(encrypt: boolean) {
     setFileStatus("");
     if (!fileInput.trim() || !fileOutput.trim() || new TextEncoder().encode(filePassphrase).length < 12) {
@@ -180,10 +212,17 @@ export default function App() {
           <section className="panel file-panel">
             <div className="panel-heading"><span>SECURE FILE TRANSFER</span><LockKeyhole size={15} /></div>
             <p className="file-description">Encrypt any file before sending it to another device. The recipient can decrypt it with the same passphrase. CATNIP never uploads your file.</p>
-            <label htmlFor="file-input">SOURCE FILE PATH</label>
-            <input id="file-input" value={fileInput} onChange={e => setFileInput(e.target.value)} placeholder="Path to the original file" spellCheck={false} />
-            <label htmlFor="file-output">OUTPUT FILE PATH</label>
-            <input id="file-output" value={fileOutput} onChange={e => setFileOutput(e.target.value)} placeholder="Choose a new output path" spellCheck={false} />
+            <label htmlFor="file-input">SOURCE FILE</label>
+            <div className="file-path-row">
+              <input id="file-input" value={fileInput} readOnly placeholder="Choose a file…" spellCheck={false} />
+              <button className="secondary-button path-button" type="button" disabled={busy} onClick={chooseInputFile}>Browse</button>
+            </div>
+            <label htmlFor="file-output">SAVE RESULT AS</label>
+            <div className="file-path-row">
+              <input id="file-output" value={fileOutput} readOnly placeholder="Choose destination…" spellCheck={false} />
+              <button className="secondary-button path-button" type="button" disabled={busy || !fileInput} onClick={() => chooseOutputFile(true)}>Encrypt to…</button>
+              <button className="secondary-button path-button" type="button" disabled={busy || !fileInput} onClick={() => chooseOutputFile(false)}>Decrypt to…</button>
+            </div>
             <label htmlFor="file-passphrase">TRANSFER PASSPHRASE</label>
             <div className="password-wrap file-password-wrap">
               <input id="file-passphrase" type={showFilePassphrase ? "text" : "password"} value={filePassphrase} onChange={e => setFilePassphrase(e.target.value)} placeholder="At least 12 bytes — share separately" />
