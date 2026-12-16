@@ -10,6 +10,7 @@ CATNIP is a local-first encrypted vault. This repository currently contains an e
 
 - Create, unlock and lock a local encrypted vault.
 - Add/replace, retrieve, list and delete named secrets.
+- Generate strong random passwords with the operating-system CSPRNG (12–128 characters, guaranteed character-class coverage) from the CLI or desktop app.
 - Argon2id key derivation (64 MiB, 3 iterations, 1 lane).
 - XChaCha20-Poly1305 authenticated encryption with fresh random salt and nonce for each save.
 - Versioned JSON envelope with strict algorithm and KDF parameter validation.
@@ -29,9 +30,10 @@ cargo run -p catnip --release -- put email
 cargo run -p catnip --release -- get email
 cargo run -p catnip --release -- list
 cargo run -p catnip --release -- delete email
+cargo run -p catnip --release -- generate --length 32
 ```
 
-The default vault location uses the operating system's per-user local data directory. Pass `--vault /absolute/path/to/file` before the subcommand to choose a different file. Secret values are prompted interactively and are not placed in shell history. The `get` command intentionally prints the requested secret to stdout.
+The default vault location uses the operating system's per-user local data directory. Pass `--vault /absolute/path/to/file` before the subcommand to choose a different file. Secret values are prompted interactively and are not placed in shell history. The `get` and `generate` commands intentionally print their output to stdout; avoid shell logging or piping secrets into untrusted commands.
 
 ## Desktop quick start
 
