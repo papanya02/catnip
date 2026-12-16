@@ -1,0 +1,15 @@
+[package]
+name = "catnip"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "catnip"
+path = "src/main.rs"
+
+[dependencies]
+catnip-core = { path = "../catnip-core" }
+clap.workspace = true
+rpassword.workspace = true
