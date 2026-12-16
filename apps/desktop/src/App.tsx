@@ -78,10 +78,12 @@ export default function App() {
   }
 
   async function lock() {
-    await run(() => invoke("lock_vault"));
-    setEntries([]);
-    setRevealed(null);
-    setScreen("closed");
+    const ok = await run(() => invoke("lock_vault"));
+    if (ok === true) {
+      setEntries([]);
+      setRevealed(null);
+      setScreen("closed");
+    }
   }
 
   return (
@@ -103,7 +105,7 @@ export default function App() {
             <input id="vault-path" value={path} onChange={e => setPath(e.target.value)} placeholder="Path to vault.catnip" spellCheck={false} />
             <label htmlFor="master-password">MASTER PASSWORD</label>
             <div className="password-wrap">
-              <input id="master-password" type={showPassword ? "text" : "password"} value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 12 characters" onKeyDown={e => e.key === "Enter" && open(false)} />
+              <input id="master-password" type={showPassword ? "text" : "password"} value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 12 bytes" onKeyDown={e => e.key === "Enter" && open(false)} />
               <button className="icon-button" onClick={() => setShowPassword(!showPassword)} type="button" aria-label="Toggle password visibility">{showPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button>
             </div>
             <label htmlFor="confirm-password">REPEAT MASTER PASSWORD (FOR NEW VAULTS)</label>
