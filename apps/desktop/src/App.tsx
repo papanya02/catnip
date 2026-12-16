@@ -87,6 +87,7 @@ export default function App() {
   }
 
   async function transferFile(encrypt: boolean) {
+    setFileStatus("");
     if (!fileInput.trim() || !fileOutput.trim() || new TextEncoder().encode(filePassphrase).length < 12) {
       setError("Enter input and output paths and a passphrase of at least 12 bytes.");
       return;
@@ -97,11 +98,11 @@ export default function App() {
       output: fileOutput.trim(),
       password: filePassphrase
     }));
+    setFilePassphrase("");
     if (ok === true) {
       setFileStatus(encrypt
         ? "Encrypted file created. Send the passphrase to the recipient through a different channel."
         : "File authenticated and decrypted successfully.");
-      setFilePassphrase("");
     }
   }
 
