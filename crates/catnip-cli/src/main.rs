@@ -1,4 +1,4 @@
-use catnip_core::{decrypt_vault, encrypt_vault, generate_password, VaultData};
+use catnip_core::{decrypt_file, decrypt_vault, encrypt_file, encrypt_vault, generate_password, VaultData};
 use clap::{Parser, Subcommand};
 use std::{fs, io::{Read, Write}, path::{Path, PathBuf}};
 use zeroize::Zeroizing;
@@ -31,6 +31,10 @@ enum Command {
         #[arg(long, default_value_t = 24)]
         length: usize,
     },
+    /// Encrypt any file into a portable .catnip encrypted container.
+    Encrypt { input: PathBuf, output: PathBuf },
+    /// Decrypt a .catnip container into a new file. Existing output files are never overwritten.
+    Decrypt { input: PathBuf, output: PathBuf },
 }
 
 fn default_path() -> Result<PathBuf, String> {
@@ -76,6 +80,30 @@ fn save(path: &Path, data: &VaultData, pass: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn atomic_output<F>(path: &Path, operation: F) -> Result<(), String>
+where
+    F: FnOnce(&mut tempfile::NamedTempFile) -> Result<(), String>,
+{
+    if path.exists() {
+        return Err(format!("refusing to overwrite existing file: {}", path.display()));
+    }
+    let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    fs::create_dir_all(parent).map_err(|e| format!("cannot create output directory: {e}"))?;
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)
+        .map_err(|e| format!("cannot create temporary output: {e}"))?;
+    operation(&mut temporary)?;
+    temporary.as_file().sync_all().map_err(|e| format!("cannot sync output: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        temporary.as_file().set_permissions(fs::Permissions::from_mode(0o600))
+            .map_err(|e| format!("cannot secure output permissions: {e}"))?;
+    }
+    temporary.persist_noclobber(path)
+        .map_err(|e| format!("cannot publish output file: {}", e.error))?;
+    Ok(())
+}
+
 fn run() -> Result<(), String> {
     let cli = Cli::parse();
     let path = cli.vault.map(Ok).unwrap_or_else(default_path)?;
@@ -115,6 +143,24 @@ fn run() -> Result<(), String> {
         }
         Command::Generate { length } => {
             println!("{}", generate_password(length).map_err(|e| e.to_string())?);
+        }
+        Command::Encrypt { input, output } => {
+            let mut source = fs::File::open(&input)
+                .map_err(|e| format!("cannot open input file {}: {e}", input.display()))?;
+            let pass = password("Encryption passphrase (share separately): ")?;
+            atomic_output(&output, |temporary| {
+                encrypt_file(&mut source, temporary, &pass).map_err(|e| e.to_string())
+            })?;
+            println!("Encrypted file written to {}. Share the passphrase through a different channel.", output.display());
+        }
+        Command::Decrypt { input, output } => {
+            let mut source = fs::File::open(&input)
+                .map_err(|e| format!("cannot open encrypted file {}: {e}", input.display()))?;
+            let pass = password("Decryption passphrase: ")?;
+            atomic_output(&output, |temporary| {
+                decrypt_file(&mut source, temporary, &pass).map_err(|e| e.to_string())
+            })?;
+            println!("Decrypted file written to {}", output.display());
         }
     }
     Ok(())
