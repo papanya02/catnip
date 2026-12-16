@@ -13,6 +13,8 @@ This roadmap distinguishes shipped code in the current MVP branch from planned a
 - [x] CLI: init, put, get, list and delete.
 - [x] Desktop: create/unlock, list, add, reveal, delete and lock.
 - [x] Crypto unit tests and CI for Rust lint/tests and frontend build.
+- [x] Chunked authenticated file encryption/decryption in Core, CLI and Desktop.
+- [x] Portable passphrase-protected `.catnip` file container with authenticated finalization marker.
 
 The current MVP derives an encryption key directly from the master password. A separate random vault master key (VMK), wrapped by a KEK, is a future format revision and is not implemented yet.
 
@@ -44,6 +46,7 @@ The current MVP derives an encryption key directly from the master password. A s
 - [x] Cryptographically secure password generator in Core, CLI and Desktop.
 - [ ] Encrypted backup and restore.
 - [ ] CLI integration tests.
+- [x] `encrypt` and `decrypt` commands with hidden passphrase prompts and atomic no-clobber output.
 
 ## Stage 3 — Desktop
 - [x] Tauri 2 + React + TypeScript.
@@ -53,6 +56,7 @@ The current MVP derives an encryption key directly from the master password. A s
 - [ ] Clipboard best-effort protections and configurable auto-lock.
 - [ ] Keyboard accessibility and UI workflow tests.
 - [ ] Native file picker, settings and secure backup workflow.
+- [x] Desktop secure file encrypt/decrypt workflow (path-based in this increment).
 - [ ] Windows/macOS build and packaging verification.
 
 ## Stage 4 — Sync and server
@@ -64,8 +68,10 @@ The current MVP derives an encryption key directly from the master password. A s
 
 ## Stage 5 — Devices, files and recovery
 - [ ] Secure device pairing and revocation.
+- [ ] Recipient public-key encryption and QR-based one-time transfer invitations.
 - [ ] Encrypted recovery material.
-- [ ] Chunked authenticated file format.
+- [x] Chunked authenticated file format.
+- [ ] File metadata privacy, directory/archive workflow and cross-platform large-file integration tests.
 - [ ] Backup/restore and corruption tests.
 
 ## Stage 6 — LOOM adapter
