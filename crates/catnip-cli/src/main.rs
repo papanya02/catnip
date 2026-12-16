@@ -55,22 +55,14 @@ fn save(path: &Path, data: &VaultData, pass: &str) -> Result<(), String> {
         fs::set_permissions(parent, fs::Permissions::from_mode(0o700))
             .map_err(|e| format!("cannot secure vault directory permissions: {e}"))?;
     }
-    let tmp = path.with_extension("catnip.tmp");
-    {
-        let mut options = fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut file = options.open(&tmp)
-            .or_else(|_| { let _ = fs::remove_file(&tmp); let mut retry = fs::OpenOptions::new(); retry.write(true).create_new(true); #[cfg(unix)] { use std::os::unix::fs::OpenOptionsExt; retry.mode(0o600); } retry.open(&tmp) })
-            .map_err(|e| format!("cannot create temporary vault: {e}"))?;
-        file.write_all(&bytes).map_err(|e| format!("cannot write vault: {e}"))?;
-        file.sync_all().map_err(|e| format!("cannot sync vault: {e}"))?;
-    }
-    fs::rename(&tmp, path).map_err(|e| format!("cannot atomically replace vault: {e}"))?;
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)
+        .map_err(|e| format!("cannot create temporary vault: {e}"))?;
+    temporary.write_all(&bytes)
+        .map_err(|e| format!("cannot write vault: {e}"))?;
+    temporary.as_file().sync_all()
+        .map_err(|e| format!("cannot sync vault: {e}"))?;
+    temporary.persist(path)
+        .map_err(|e| format!("cannot atomically replace vault: {}", e.error))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
