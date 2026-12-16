@@ -31,7 +31,7 @@ export default function App() {
   }
 
   async function open(create: boolean) {
-    if (!path.trim() || password.length < 12) {
+    if (!path.trim() || new TextEncoder().encode(password).length < 12) {
       setError("Choose a vault path and use a master password of at least 12 bytes.");
       return;
     }
@@ -82,6 +82,10 @@ export default function App() {
     if (ok === true) {
       setEntries([]);
       setRevealed(null);
+      setName("");
+      setValue("");
+      setPassword("");
+      setConfirmPassword("");
       setScreen("closed");
     }
   }
