@@ -116,19 +116,38 @@ pub fn generate_password(length: usize) -> Result<String, CryptoError> {
 /// A fresh random salt and nonce are generated for every save.
 pub fn encrypt_vault(data: &VaultData, password: &str) -> Result<Vec<u8>, CryptoError> {
     let mut salt = [0u8; SALT_LEN];
-    let mut nonce = [0u8; NONCE_LEN];
+    let mut data_nonce = [0u8; NONCE_LEN];
+    let mut key_nonce = [0u8; NONCE_LEN];
+    let mut vmk = Zeroizing::new([0u8; KEY_LEN]);
     OsRng.fill_bytes(&mut salt);
-    OsRng.fill_bytes(&mut nonce);
+    OsRng.fill_bytes(&mut data_nonce);
+    OsRng.fill_bytes(&mut key_nonce);
+    OsRng.fill_bytes(vmk.as_mut());
 
-    let key = derive_key(password, &salt)?;
-    let cipher = XChaCha20Poly1305::new_from_slice(key.as_ref())
+    // The password-derived KEK only wraps a random VMK. Vault data is
+    // encrypted independently with the VMK, enabling password changes without
+    // re-encrypting the vault payload.
+    let kek = derive_key(password, &salt)?;
+    let wrapping_cipher = XChaCha20Poly1305::new_from_slice(kek.as_ref())
+        .map_err(|_| CryptoError::KeyDerivation)?;
+    let wrapped_key = wrapping_cipher
+        .encrypt(
+            XNonce::from_slice(&key_nonce),
+            Payload { msg: vmk.as_ref(), aad: KEY_WRAP_AAD },
+        )
+        .map_err(|_| CryptoError::AuthenticationFailed)?;
+
+    let data_cipher = XChaCha20Poly1305::new_from_slice(vmk.as_ref())
         .map_err(|_| CryptoError::KeyDerivation)?;
     let plaintext = Zeroizing::new(serde_json::to_vec(data)?);
     if plaintext.len() > MAX_PLAINTEXT_SIZE {
         return Err(CryptoError::VaultTooLarge);
     }
-    let ciphertext = cipher
-        .encrypt(XNonce::from_slice(&nonce), Payload { msg: plaintext.as_slice(), aad: AAD })
+    let ciphertext = data_cipher
+        .encrypt(
+            XNonce::from_slice(&data_nonce),
+            Payload { msg: plaintext.as_slice(), aad: AAD_V2 },
+        )
         .map_err(|_| CryptoError::AuthenticationFailed)?;
 
     let envelope = Envelope {
@@ -137,8 +156,10 @@ pub fn encrypt_vault(data: &VaultData, password: &str) -> Result<Vec<u8>, Crypto
         kdf: KdfHeader { name: "argon2id".into(), memory_kib: MEMORY_KIB, iterations: ITERATIONS, lanes: LANES },
         cipher: CipherHeader { name: "xchacha20-poly1305".into() },
         salt: B64.encode(salt),
-        nonce: B64.encode(nonce),
+        nonce: B64.encode(data_nonce),
         ciphertext: B64.encode(ciphertext),
+        key_nonce: Some(B64.encode(key_nonce)),
+        wrapped_key: Some(B64.encode(wrapped_key)),
     };
     Ok(serde_json::to_vec_pretty(&envelope)?)
 }
