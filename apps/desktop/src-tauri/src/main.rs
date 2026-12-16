@@ -89,7 +89,7 @@ fn list_entries(state: State<'_, AppState>) -> Result<Vec<String>, String> {
 fn get_entry(name: String, state: State<'_, AppState>) -> Result<String, String> {
     let guard = state.0.lock().map_err(|_| "vault state is unavailable")?;
     let session = guard.as_ref().ok_or("vault is locked")?;
-    session.data.get(&name).map(|entry| entry.value.clone()).ok_or_else(|| "entry not found".into())
+    session.data.get(&name).map(|entry| entry.value.to_string()).ok_or_else(|| "entry not found".into())
 }
 
 #[tauri::command]
