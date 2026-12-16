@@ -299,7 +299,7 @@ mod tests {
         let mut data = VaultData::default();
         data.insert("legacy".into(), "still readable".into());
         let legacy = encrypt_legacy_v1(&data, "correct password");
-        assert_eq!(decrypt_vault(&legacy, "correct password").unwrap(), data);
+        assert!(decrypt_vault(&legacy, "correct password").unwrap() == data);
     }
 
     #[test]
