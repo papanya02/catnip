@@ -174,7 +174,7 @@ pub fn decrypt_vault(bytes: &[u8], password: &str) -> Result<VaultData, CryptoEr
     if envelope.format != "catnip-vault" {
         return Err(CryptoError::InvalidEncoding);
     }
-    if envelope.version != FORMAT_VERSION {
+    if !matches!(envelope.version, 1 | FORMAT_VERSION) {
         return Err(CryptoError::UnsupportedVersion(envelope.version));
     }
     if envelope.kdf.name != "argon2id"
@@ -193,13 +193,50 @@ pub fn decrypt_vault(bytes: &[u8], password: &str) -> Result<VaultData, CryptoEr
         return Err(CryptoError::InvalidEncoding);
     }
 
-    let key = derive_key(password, &salt)?;
-    let cipher = XChaCha20Poly1305::new_from_slice(key.as_ref())
-        .map_err(|_| CryptoError::KeyDerivation)?;
-    let plaintext = Zeroizing::new(
-        cipher.decrypt(XNonce::from_slice(&nonce), Payload { msg: &ciphertext, aad: AAD })
-            .map_err(|_| CryptoError::AuthenticationFailed)?,
-    );
+    let plaintext = if envelope.version == 1 {
+        // Backward-compatible read path for the original direct-password format.
+        let key = derive_key(password, &salt)?;
+        let cipher = XChaCha20Poly1305::new_from_slice(key.as_ref())
+            .map_err(|_| CryptoError::KeyDerivation)?;
+        Zeroizing::new(
+            cipher.decrypt(
+                XNonce::from_slice(&nonce),
+                Payload { msg: &ciphertext, aad: AAD_V1 },
+            ).map_err(|_| CryptoError::AuthenticationFailed)?,
+        )
+    } else {
+        let key_nonce = B64.decode(envelope.key_nonce.ok_or(CryptoError::InvalidEncoding)?)
+            .map_err(|_| CryptoError::InvalidEncoding)?;
+        let wrapped_key = B64.decode(envelope.wrapped_key.ok_or(CryptoError::InvalidEncoding)?)
+            .map_err(|_| CryptoError::InvalidEncoding)?;
+        if key_nonce.len() != NONCE_LEN || wrapped_key.len() != KEY_LEN + 16 {
+            return Err(CryptoError::InvalidEncoding);
+        }
+
+        let kek = derive_key(password, &salt)?;
+        let wrapping_cipher = XChaCha20Poly1305::new_from_slice(kek.as_ref())
+            .map_err(|_| CryptoError::KeyDerivation)?;
+        let unwrapped = Zeroizing::new(
+            wrapping_cipher.decrypt(
+                XNonce::from_slice(&key_nonce),
+                Payload { msg: &wrapped_key, aad: KEY_WRAP_AAD },
+            ).map_err(|_| CryptoError::AuthenticationFailed)?,
+        );
+        if unwrapped.len() != KEY_LEN {
+            return Err(CryptoError::InvalidEncoding);
+        }
+        let mut vmk = Zeroizing::new([0u8; KEY_LEN]);
+        vmk.copy_from_slice(&unwrapped);
+
+        let data_cipher = XChaCha20Poly1305::new_from_slice(vmk.as_ref())
+            .map_err(|_| CryptoError::KeyDerivation)?;
+        Zeroizing::new(
+            data_cipher.decrypt(
+                XNonce::from_slice(&nonce),
+                Payload { msg: &ciphertext, aad: AAD_V2 },
+            ).map_err(|_| CryptoError::AuthenticationFailed)?,
+        )
+    };
     serde_json::from_slice(&plaintext).map_err(CryptoError::Serialization)
 }
 
