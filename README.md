@@ -2,58 +2,76 @@
 
 **Everything private. Everywhere.**
 
-CATNIP is a local-first encrypted vault. This branch contains the first executable vertical slice: a Rust library for authenticated vault encryption and a terminal client for managing named secrets.
+CATNIP is a local-first encrypted vault. This repository currently contains an early, single-user local MVP: a Rust encryption core, terminal client and Tauri 2 desktop client.
 
-> **Status: early local MVP.** The CLI and local encrypted file format are implemented, but this is not an audited password manager and is not yet the complete cross-platform product. Do not use it as the sole storage for irreplaceable credentials.
+> **Security status: experimental.** The local encrypted-vault flow is implemented and CI-tested, but CATNIP has not received an independent security audit. Do not use it as the sole copy of irreplaceable credentials.
 
-## What works in this branch
+## Implemented
 
-- Create an encrypted local vault.
+- Create, unlock and lock a local encrypted vault.
 - Add/replace, retrieve, list and delete named secrets.
 - Argon2id key derivation (64 MiB, 3 iterations, 1 lane).
-- XChaCha20-Poly1305 authenticated encryption with fresh random salt and nonce per save.
-- Versioned JSON envelope; algorithm parameters are checked when opening.
-- Hidden prompts for master passwords and secret values.
-- Unix vault directory/file permissions are restricted to 0700/0600.
-- Automated Rust CI for formatting, Clippy and tests.
+- XChaCha20-Poly1305 authenticated encryption with fresh random salt and nonce for each save.
+- Versioned JSON envelope with strict algorithm and KDF parameter validation.
+- Hidden terminal prompts for master passwords and secret values.
+- Zeroizing wrappers for in-memory entry values and decrypted plaintext buffers. Secret-bearing model types intentionally do not implement `Debug`.
+- Atomic temporary-file replacement; restrictive 0700/0600 permissions on Unix.
+- Tauri 2 + React desktop UI for create/unlock, list, add, reveal, delete and lock.
+- GitHub Actions checks for Rust formatting, Clippy, tests, and frontend production build.
 
-## Quick start
+## CLI quick start
 
-Requires a current stable Rust toolchain.
+Requires Rust stable.
 
-    cargo build --release
-    cargo run --release -- init
-    cargo run --release -- put email
-    cargo run --release -- get email
-    cargo run --release -- list
-    cargo run --release -- delete email
+```sh
+cargo run -p catnip --release -- init
+cargo run -p catnip --release -- put email
+cargo run -p catnip --release -- get email
+cargo run -p catnip --release -- list
+cargo run -p catnip --release -- delete email
+```
 
-The default file is ~/.local/share/catnip/vault.catnip. Pass --vault /absolute/path/to/file before the subcommand to choose another location. Secret values are prompted interactively and are not placed in shell history.
+The default vault location uses the operating system's per-user local data directory. Pass `--vault /absolute/path/to/file` before the subcommand to choose a different file. Secret values are prompted interactively and are not placed in shell history. The `get` command intentionally prints the requested secret to stdout.
+
+## Desktop quick start
+
+Requires Node.js 22+, Rust stable and the [Tauri 2 platform prerequisites](https://v2.tauri.app/start/prerequisites/).
+
+```sh
+cd apps/desktop
+npm install
+npm run tauri dev
+```
+
+The desktop client defaults to the platform's local application data directory and also accepts a custom vault path.
 
 ## Workspace
 
-- crates/catnip-core — encrypted envelope and vault data model.
-- crates/catnip-cli — terminal application.
-- docs/ — architecture, cryptographic design, threat model, format, sync and LOOM review.
+- `crates/catnip-core` — encrypted envelope, KDF, AEAD and vault data model.
+- `crates/catnip-cli` — terminal application.
+- `apps/desktop` — Tauri 2 + React desktop client.
+- `docs/` — architecture, cryptographic design, threat model, format, sync and LOOM review.
 
 ## Security boundary and limitations
 
-The server, synchronization, attachments, device management and LOOM transport are not implemented in this branch. The current CLI keeps decrypted data in process memory and prints requested values to stdout. The master password cannot be recovered if lost. Back up the encrypted vault file.
+This is a local single-user MVP, not the complete product described in the architecture. It does **not** yet include a random VMK wrapped by a password-derived KEK, encrypted attachments, remote sync, an Axum/SQLite server, offline queue, conflict resolution, device pairing/revocation, recovery, or LOOM transport.
 
-CATNIP is not independently audited. Do not treat this early MVP as a production-grade password manager. Report vulnerabilities privately as described in SECURITY.md.
+The desktop UI necessarily receives a revealed secret as a JavaScript string when the user asks to reveal it. The CLI's `get` command prints secrets to stdout. Zeroization is best effort and cannot erase every copy made by an allocator, runtime, operating system, swap, crash dump or compromised endpoint.
+
+Back up the encrypted vault file. The master password cannot be recovered if lost. Do not treat this experimental MVP as a production-grade password manager.
 
 ## Design documents
 
-- Architecture: docs/ARCHITECTURE.md
-- Security model: docs/SECURITY_MODEL.md
-- Cryptographic design: docs/CRYPTOGRAPHY.md
-- Threat model: docs/THREAT_MODEL.md
-- LOOM compatibility review: docs/LOOM_COMPATIBILITY.md
-- Synchronization protocol: docs/SYNC_PROTOCOL.md
-- Data format: docs/DATA_FORMAT.md
-- MVP scope and quick start: docs/MVP.md
-- Roadmap: docs/ROADMAP.md
+- Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- Security model: [docs/SECURITY_MODEL.md](docs/SECURITY_MODEL.md)
+- Cryptographic design and implementation status: [docs/CRYPTOGRAPHY.md](docs/CRYPTOGRAPHY.md)
+- Threat model: [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)
+- LOOM compatibility review: [docs/LOOM_COMPATIBILITY.md](docs/LOOM_COMPATIBILITY.md)
+- Synchronization protocol: [docs/SYNC_PROTOCOL.md](docs/SYNC_PROTOCOL.md)
+- Data format: [docs/DATA_FORMAT.md](docs/DATA_FORMAT.md)
+- MVP scope: [docs/MVP.md](docs/MVP.md)
+- Roadmap: [docs/ROADMAP.md](docs/ROADMAP.md)
 
 ## License
 
-Apache-2.0. See LICENSE.
+Apache-2.0. See [LICENSE](LICENSE).
