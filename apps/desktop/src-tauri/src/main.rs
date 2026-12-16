@@ -175,6 +175,7 @@ fn decrypt_file_from_transfer(input: String, output: String, password: String) -
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             default_vault_path,
