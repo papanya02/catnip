@@ -1,0 +1,16 @@
+[package]
+name = "catnip-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+catnip-core = { path = "../../../crates/catnip-core" }
+dirs.workspace = true
+serde.workspace = true
+tauri = { version = "2", features = [] }
+zeroize.workspace = true
