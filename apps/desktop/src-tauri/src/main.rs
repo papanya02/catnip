@@ -1,6 +1,6 @@
 use catnip_core::{decrypt_vault, encrypt_vault, VaultData};
 use std::{
-    fs::{self, OpenOptions},
+    fs,
     io::Write,
     path::PathBuf,
     sync::Mutex,
@@ -26,18 +26,12 @@ fn persist(session: &Session) -> Result<(), String> {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(parent, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
     }
-    let tmp = session.path.with_extension("catnip.tmp");
-    let mut options = OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options.open(&tmp).map_err(|e| e.to_string())?;
-    file.write_all(&bytes).map_err(|e| e.to_string())?;
-    file.sync_all().map_err(|e| e.to_string())?;
-    fs::rename(&tmp, &session.path).map_err(|e| e.to_string())?;
+    let mut temporary = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+    temporary.write_all(&bytes).map_err(|e| e.to_string())?;
+    temporary.as_file().sync_all().map_err(|e| e.to_string())?;
+    temporary
+        .persist(&session.path)
+        .map_err(|e| format!("cannot atomically replace vault: {}", e.error))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
