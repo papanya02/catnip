@@ -131,10 +131,10 @@ fn lock_vault(state: State<'_, AppState>) -> Result<bool, String> {
 }
 
 fn process_file(input: String, output: String, password: String, encrypt: bool) -> Result<bool, String> {
-    if password.len() < 12 {
+    let pass = Zeroizing::new(password);
+    if pass.len() < 12 {
         return Err("file passphrase must be at least 12 bytes".into());
     }
-    let pass = Zeroizing::new(password);
     let input_path = PathBuf::from(input);
     let output_path = PathBuf::from(output);
     if output_path.exists() {
@@ -176,10 +176,10 @@ fn decrypt_file_from_transfer(input: String, output: String, password: String) -
 
 #[tauri::command]
 fn change_master_password(new_password: String, state: State<'_, AppState>) -> Result<bool, String> {
+    let new_password = Zeroizing::new(new_password);
     if new_password.len() < 12 {
         return Err("master password must be at least 12 bytes".into());
     }
-    let new_password = Zeroizing::new(new_password);
     let mut guard = state.0.lock().map_err(|_| "vault state is unavailable")?;
     let session = guard.as_mut().ok_or("vault is locked")?;
     persist(&session.path, &session.data, &new_password)?;
