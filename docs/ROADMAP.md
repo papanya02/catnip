@@ -40,13 +40,15 @@ The current MVP derives an encryption key directly from the master password. A s
 - [x] Vault initialization.
 - [x] Add/replace, get, list and delete entries.
 - [ ] Separate interactive unlock/lock session and status.
-- [ ] Search, organization and password generator.
+- [ ] Search and organization.
+- [x] Cryptographically secure password generator in Core, CLI and Desktop.
 - [ ] Encrypted backup and restore.
 - [ ] CLI integration tests.
 
 ## Stage 3 — Desktop
 - [x] Tauri 2 + React + TypeScript.
 - [x] Create/unlock vault and core item workflows.
+- [x] One-click secure password generation.
 - [x] Lock command and in-memory session state.
 - [ ] Clipboard best-effort protections and configurable auto-lock.
 - [ ] Keyboard accessibility and UI workflow tests.
