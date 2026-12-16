@@ -173,6 +173,45 @@ fn decrypt_file_from_transfer(input: String, output: String, password: String) -
     process_file(input, output, password, false)
 }
 
+
+#[tauri::command]
+fn change_master_password(new_password: String, state: State<'_, AppState>) -> Result<bool, String> {
+    if new_password.len() < 12 {
+        return Err("master password must be at least 12 bytes".into());
+    }
+    let mut guard = state.0.lock().map_err(|_| "vault state is unavailable")?;
+    let session = guard.as_mut().ok_or("vault is locked")?;
+    persist(&session.path, &session.data, &new_password)?;
+    session.password = Zeroizing::new(new_password);
+    Ok(true)
+}
+
+#[tauri::command]
+fn backup_vault(destination: String, state: State<'_, AppState>) -> Result<bool, String> {
+    let guard = state.0.lock().map_err(|_| "vault state is unavailable")?;
+    let session = guard.as_ref().ok_or("vault is locked")?;
+    let destination = PathBuf::from(destination);
+    if destination.exists() {
+        return Err("backup destination already exists; choose a new file".into());
+    }
+    let parent = destination.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    fs::create_dir_all(parent).map_err(|e| format!("cannot create backup directory: {e}"))?;
+    let mut source = fs::File::open(&session.path).map_err(|e| format!("cannot read vault: {e}"))?;
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)
+        .map_err(|e| format!("cannot create backup temporary file: {e}"))?;
+    std::io::copy(&mut source, &mut temporary).map_err(|e| format!("cannot copy encrypted vault: {e}"))?;
+    temporary.as_file().sync_all().map_err(|e| format!("cannot sync backup: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        temporary.as_file().set_permissions(fs::Permissions::from_mode(0o600))
+            .map_err(|e| format!("cannot secure backup permissions: {e}"))?;
+    }
+    temporary.persist_noclobber(&destination)
+        .map_err(|e| format!("cannot publish backup: {}", e.error))?;
+    Ok(true)
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -180,6 +219,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             default_vault_path,
             generate_secure_password,
+            change_master_password,
+            backup_vault,
             encrypt_file_for_transfer,
             decrypt_file_from_transfer,
             open_vault,
